@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<!--
+  Bitácora de la autocaravana
+  VERSION = "v3"
+  v1  Versión dentro de Claude: formulario, diario, totales, CSV.
+  v2  Coordenadas en latitud/longitud decimal, pegar coordenadas o enlaces de mapa.
+  v3  App independiente (GitHub Pages): icono en pantalla de inicio, uso sin conexión,
+      GPS del teléfono, sincronización con Google Sheets, importar/exportar CSV,
+      tiempo automático desde Open-Meteo (temperatura, mín/máx, viento, humedad, lluvia) editable a mano.
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bitácora de la autocaravana</title>
+<meta name="theme-color" content="#22262b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bitácora">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f4ef,#15181c);--card:light-dark(#fff,#1f2329);--ink:light-dark(#1b1e22,#eef0f2);--mute:light-dark(#5d636b,#a3aab3);--line:light-dark(#dcd8cf,#343a42);--road:#22262b;--sun:#f5b800;--hot:#e4572e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,-apple-system,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
+h1,h2{line-height:1.05;margin:0;font-weight:800}
+.wrap{max-width:1100px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-left)) 0 max(16px,env(safe-area-inset-right))}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+header{background:var(--road);color:#fff;padding:calc(18px + env(safe-area-inset-top)) 0 0}
+header h1{font-size:clamp(30px,6vw,46px)}
+header p{margin:6px 0 0;color:#c9ced4}
+.lane{height:10px;margin-top:20px;background:repeating-linear-gradient(90deg,var(--sun) 0 46px,transparent 46px 74px)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:1px;background:#3a4047;margin-top:18px}
+.stats div{background:var(--road);padding:12px 14px}
+.stats b{display:block;font-size:28px;font-weight:800;color:var(--sun);line-height:1.1}
+.stats span{font-size:13px;color:#c9ced4}
+#st{font-size:13px;margin:10px 0 0;color:#c9ced4}
+
+main{padding:24px 0 40px}
+.grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+form,.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+form h2,.list h2{font-size:26px}
+fieldset{border:0;border-top:2px solid var(--line);margin:16px 0 0;padding:12px 0 0}
+legend{font-weight:800;padding-right:8px;color:var(--hot)}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.mt{margin-top:10px}
+label{display:block;font-size:14px;color:var(--mute);font-weight:600}
+input,select,textarea{display:block;width:100%;margin-top:4px;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+textarea{min-height:90px;resize:vertical}
+.chk{display:flex;flex-wrap:wrap;gap:8px}
+.chk label{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:999px;padding:0 14px;min-height:44px;color:var(--ink);cursor:pointer}
+.chk input{width:20px;min-height:0;height:20px;margin:0;accent-color:var(--hot)}
+.stars{display:flex;gap:4px}
+.stars button{width:44px;height:44px;border:0;background:none;font-size:28px;cursor:pointer;color:var(--line);padding:0}
+.stars button.on{color:var(--sun)}
+.calc{font-size:14px;color:var(--mute);margin:8px 0 0}
+.calc b{color:var(--ink)}
+.calc a,.e a{color:var(--hot);font-weight:600}
+.bad{border-color:var(--hot)!important}
+.acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.btn{min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600}
+.pri{background:var(--road);color:#fff;border-color:var(--road)}
+@media(prefers-color-scheme:dark){.pri{background:var(--sun);color:#1b1e22;border-color:var(--sun)}}
+.btn:disabled{opacity:.5;cursor:wait}
+#msg{font-size:14px;margin:10px 0 0;min-height:1.4em}
+
+.tools{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+.tools input{flex:1 1 180px;margin:0}
+.e{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--sun);border-radius:10px;padding:12px 14px;margin-bottom:12px}
+.e h3{margin:0;font-size:18px;line-height:1.25}
+.e .d{font-size:13px;color:var(--mute);font-weight:600}
+.e .m{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;margin:6px 0}
+.e .m b{font-weight:800}
+.e p{margin:6px 0;font-size:15px;white-space:pre-wrap}
+.e .tags{display:flex;flex-wrap:wrap;gap:6px}
+.e .tags span{font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:2px 10px}
+.e .a{display:flex;gap:8px;margin-top:10px}
+.del.sure{background:var(--hot);color:#fff;border-color:var(--hot)}
+.empty{color:var(--mute);padding:20px 0}
+details.box{margin-top:24px}
+summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;align-items:center}
+.small{font-size:13px;color:var(--mute)}
+</style>
+</head>
+<body>
+
+<header>
+ <div class="wrap">
+  <h1>Bitácora de la autocaravana</h1>
+  <p>Cada etapa, cada noche y cada litro, en un solo sitio.</p>
+  <div class="stats">
+   <div><b id="sE">0</b><span>Etapas</span></div>
+   <div><b id="sK">0</b><span>Km recorridos</span></div>
+   <div><b id="sN">0</b><span>Noches</span></div>
+   <div><b id="sC">–</b><span>Consumo medio l/100 km</span></div>
+   <div><b id="sG">0 €</b><span>Gasto total</span></div>
+  </div>
+  <p id="st">Cargando…</p>
+ </div>
+ <div class="lane"></div>
+</header>
+
+<main class="wrap">
+<div class="grid">
+<form id="f" autocomplete="off">
+ <h2 id="fT">Nueva etapa</h2>
+
+ <fieldset><legend>Ruta</legend>
+  <div class="row">
+   <label>Fecha<input type="date" name="fecha" required></label>
+   <label>Hora salida<input type="time" name="hSal"></label>
+   <label>Hora llegada<input type="time" name="hLle"></label>
+  </div>
+  <div class="row mt">
+   <label>Origen<input name="origen" placeholder="Ej. Teruel"></label>
+   <label>Destino<input name="destino" placeholder="Ej. Albarracín" required></label>
+  </div>
+  <div class="row mt">
+   <label>Km salida (odómetro)<input name="kmIni" inputmode="numeric"></label>
+   <label>Km llegada (odómetro)<input name="kmFin" inputmode="numeric"></label>
+   <label>Ruta / carreteras<input name="via" placeholder="A-23, N-234…"></label>
+  </div>
+  <p class="calc">Recorridos: <b id="kmR">–</b></p>
+ </fieldset>
+
+ <fieldset><legend>Pernocta y ubicación</legend>
+  <div class="row">
+   <label>Tipo<select name="tipo">
+    <option value="">— Sin pernocta —</option>
+    <option>Área de autocaravanas</option><option>Camping</option><option>Libre / naturaleza</option>
+    <option>Parking urbano</option><option>Casa / particular</option><option>Otro</option>
+   </select></label>
+   <label>Lugar exacto<input name="lugar" placeholder="Nombre del área o camping"></label>
+   <label>Coste (€)<input name="cPern" inputmode="decimal"></label>
+  </div>
+  <div class="acts"><button class="btn pri" type="button" id="gps">Usar mi ubicación (GPS)</button></div>
+  <label class="mt">Pegar coordenadas o enlace de mapa<input id="pegar" placeholder="40.4078, -1.4419 · 40°24'28&quot;N 1°26'31&quot;W · enlace de mapa"></label>
+  <div class="row mt">
+   <label>Latitud (decimal)<input name="lat" placeholder="40.40780" autocapitalize="off"></label>
+   <label>Longitud (decimal)<input name="lon" placeholder="-1.44190" autocapitalize="off"></label>
+  </div>
+  <p class="calc" id="geo">Oeste y Sur llevan signo menos.</p>
+ </fieldset>
+
+ <fieldset><legend>Tiempo</legend>
+  <div class="row">
+   <label>Estado<select name="tiempo">
+    <option value="">—</option><option>Soleado</option><option>Poco nuboso</option><option>Nublado</option><option>Niebla</option>
+    <option>Lluvia</option><option>Nieve</option><option>Tormenta</option><option>Viento</option><option>Calor</option><option>Frío</option>
+   </select></label>
+   <label>Temperatura (°C)<input name="temp" inputmode="decimal" autocapitalize="off"></label>
+   <label>Mínima (°C)<input name="tMin" inputmode="decimal" autocapitalize="off"></label>
+   <label>Máxima (°C)<input name="tMax" inputmode="decimal" autocapitalize="off"></label>
+  </div>
+  <div class="row mt">
+   <label>Viento (km/h)<input name="viento" inputmode="decimal"></label>
+   <label>Humedad (%)<input name="hum" inputmode="decimal"></label>
+   <label>Lluvia (mm)<input name="lluvia" inputmode="decimal"></label>
+  </div>
+  <div class="acts"><button class="btn" type="button" id="met">Traer tiempo de internet</button></div>
+  <p class="calc" id="metMsg">Usa la fecha y la ubicación. Datos de Open-Meteo; puedes cambiarlos a mano.</p>
+ </fieldset>
+
+ <fieldset><legend>Combustible</legend>
+  <div class="row">
+   <label>Litros<input name="litros" inputmode="decimal"></label>
+   <label>Importe (€)<input name="cComb" inputmode="decimal"></label>
+   <label>Gasolinera<input name="gasol"></label>
+  </div>
+  <p class="calc">Precio por litro: <b id="pL">–</b></p>
+ </fieldset>
+
+ <fieldset><legend>Servicios</legend>
+  <div class="chk">
+   <label><input type="checkbox" name="agua">Agua limpia cargada</label>
+   <label><input type="checkbox" name="grises">Grises vaciadas</label>
+   <label><input type="checkbox" name="negras">WC / negras vaciado</label>
+   <label><input type="checkbox" name="luz">Conexión eléctrica</label>
+   <label><input type="checkbox" name="gas">Gas / GLP repostado</label>
+  </div>
+ </fieldset>
+
+ <fieldset><legend>Otros gastos y notas</legend>
+  <div class="row">
+   <label>Peajes (€)<input name="cPeaje" inputmode="decimal"></label>
+   <label>Otros gastos (€)<input name="cOtros" inputmode="decimal"></label>
+   <label>Concepto otros<input name="concOtros" placeholder="Comida, entradas, taller…"></label>
+  </div>
+  <label class="mt">Valoración del sitio</label>
+  <div class="stars" id="stars"></div>
+  <label class="mt">Notas e incidencias<textarea name="notas" placeholder="Qué vimos, ruidos, averías, recomendaciones…"></textarea></label>
+ </fieldset>
+
+ <div class="acts">
+  <button class="btn pri" id="save" type="submit">Guardar etapa</button>
+  <button class="btn" id="cancel" type="button" hidden>Cancelar edición</button>
+  <button class="btn" id="clear" type="button">Vaciar</button>
+ </div>
+ <p id="msg" role="status"></p>
+</form>
+
+<section class="list">
+ <h2>Diario de etapas</h2>
+ <div class="tools">
+  <input id="q" type="search" placeholder="Buscar lugar, nota, carretera…" aria-label="Buscar">
+  <button class="btn" id="sync" type="button">Sincronizar</button>
+ </div>
+ <div id="L"><p class="empty">Cargando…</p></div>
+
+ <details class="box" id="cfgBox">
+  <summary>Ajustes: Google Sheets y copias</summary>
+  <label class="mt">URL de la aplicación web (Apps Script)<input id="cUrl" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off"></label>
+  <label class="mt">Clave<input id="cTok" type="password" autocapitalize="off"></label>
+  <div class="acts"><button class="btn pri" id="cSave" type="button">Guardar y sincronizar</button></div>
+  <p class="small">Sin URL, los datos se guardan solo en este dispositivo.</p>
+  <div class="acts">
+   <button class="btn" id="csv" type="button">Exportar CSV</button>
+   <label class="btn" style="display:flex;align-items:center;color:var(--ink)">Importar CSV<input id="imp" type="file" accept=".csv,text/csv" hidden></label>
+  </div>
+  <p class="small" id="ver"></p>
+ </details>
+</section>
+</div>
+</main>
+
+<script>
+{
+const VERSION="v3";
+const $=s=>document.querySelector(s);
+const F=$('#f'),L=$('#L'),msg=$('#msg'),st=$('#st');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=v=>{const n=parseFloat(String(v??'').replace(',','.'));return isFinite(n)?n:0};
+const eur=n=>n.toLocaleString('es-ES',{minimumFractionDigits:n%1?2:0,maximumFractionDigits:2})+' €';
+const hoy=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const fFecha=s=>s?String(s).split('-').reverse().join('/'):'';
+const dec=v=>String(Math.round(v*10)/10).replace('.',',');
+const CHK=['agua','grises','negras','luz','gas'];
+const CHKN={agua:'Agua',grises:'Grises',negras:'Negras',luz:'Luz',gas:'Gas'};
+const NUMK=['kmIni','kmFin','cPern','lat','lon','temp','tMin','tMax','viento','hum','lluvia','litros','cComb','cPeaje','cOtros','val'];
+const COLS=[['id','ID'],['fecha','Fecha'],['hSal','Hora salida'],['hLle','Hora llegada'],['origen','Origen'],['destino','Destino'],['via','Ruta'],['kmIni','Km salida'],['kmFin','Km llegada'],['tipo','Pernocta'],['lugar','Lugar'],['cPern','Coste pernocta'],['lat','Latitud'],['lon','Longitud'],['tiempo','Tiempo'],['temp','Temperatura'],['tMin','Mínima'],['tMax','Máxima'],['viento','Viento km/h'],['hum','Humedad %'],['lluvia','Lluvia mm'],['litros','Litros'],['cComb','Importe combustible'],['gasol','Gasolinera'],['agua','Agua'],['grises','Grises'],['negras','Negras'],['luz','Luz'],['gas','Gas'],['cPeaje','Peajes'],['cOtros','Otros gastos'],['concOtros','Concepto otros'],['val','Valoración'],['notas','Notas']];
+$('#ver').textContent='Versión '+VERSION;
+
+/* Almacenamiento local */
+const LS={get:(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let cfg=LS.get('bit_cfg',{url:'',token:''});
+let items=new Map(LS.get('bit_items',[]).map(e=>[e.id,e]));
+let cola=LS.get('bit_cola',[]);
+const saveLocal=()=>{LS.set('bit_items',[...items.values()]);LS.set('bit_cola',cola)};
+let editing=null,rating=0;
+
+/* Estrellas */
+const S=$('#stars');
+S.innerHTML=[1,2,3,4,5].map(i=>`<button type="button" data-v="${i}" aria-label="${i} de 5">★</button>`).join('');
+const paint=()=>S.querySelectorAll('button').forEach(b=>b.classList.toggle('on',+b.dataset.v<=rating));
+S.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;rating=(+b.dataset.v===rating)?0:+b.dataset.v;paint()});
+
+/* Cálculos en vivo */
+const live=()=>{
+ const a=num(F.kmIni.value),b=num(F.kmFin.value);
+ $('#kmR').textContent=(b>a&&a>0)?(b-a).toLocaleString('es-ES')+' km':'–';
+ const l=num(F.litros.value),c=num(F.cComb.value);
+ $('#pL').textContent=(l>0&&c>0)?(c/l).toFixed(3).replace('.',',')+' €/l':'–';
+};
+F.addEventListener('input',live);
+
+/* Coordenadas */
+const GEO_TXT=$('#geo').textContent;
+const parseGeo=t=>{
+ t=String(t||'').trim();if(!t)return null;
+ let m=t.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+ if(m)return [+m[1],+m[2]];
+ const dms=[...t.matchAll(/(\d{1,3})\s*[°º]\s*(\d{1,2})\s*['′]\s*([\d.,]+)?\s*(?:["″]|'')?\s*([NSEWO])/gi)];
+ if(dms.length>=2){const v=dms.slice(0,2).map(d=>{let x=+d[1]+ +d[2]/60+num(d[3])/3600;if(/[SWO]/i.test(d[4]))x=-x;return x});
+  if(/[EWO]/i.test(dms[0][4]))v.reverse();return v}
+ const n=[...t.matchAll(/-?\d+(?:[.,]\d+)?/g)].map(x=>num(x[0]));
+ return n.length>=2?[n[0],n[1]]:null;
+};
+const okGeo=(a,b)=>isFinite(a)&&isFinite(b)&&Math.abs(a)<=90&&Math.abs(b)<=180&&!(a===0&&b===0);
+const mapLinks=(a,b)=>{const c=a+','+b;return `<a href="https://maps.apple.com/?ll=${c}&q=${c}" target="_blank" rel="noopener">Apple Maps</a> · <a href="https://www.google.com/maps?q=${c}" target="_blank" rel="noopener">Google Maps</a>`};
+const geoLive=()=>{
+ const la=F.lat.value.trim(),lo=F.lon.value.trim();
+ F.lat.classList.remove('bad');F.lon.classList.remove('bad');
+ if(!la&&!lo){$('#geo').textContent=GEO_TXT;return false}
+ const a=num(la),b=num(lo);
+ if(!la||!lo||!okGeo(a,b)){if(la&&!(Math.abs(a)<=90))F.lat.classList.add('bad');if(lo&&!(Math.abs(b)<=180))F.lon.classList.add('bad');
+  $('#geo').textContent='Revisa: latitud entre -90 y 90, longitud entre -180 y 180.';return false}
+ $('#geo').innerHTML='Ver punto: '+mapLinks(a.toFixed(5),b.toFixed(5));return true;
+};
+F.lat.addEventListener('input',geoLive);F.lon.addEventListener('input',geoLive);
+$('#pegar').addEventListener('input',e=>{
+ const g=parseGeo(e.target.value);
+ if(g&&okGeo(g[0],g[1])){F.lat.value=g[0].toFixed(5);F.lon.value=g[1].toFixed(5);e.target.value='';geoLive();meteo(false)}
+ else if(e.target.value.trim())$('#geo').textContent='No reconozco ese formato. Escribe latitud y longitud a mano.';
+});
+const entGeo=e=>{let a=num(e.lat),b=num(e.lon);if((e.lat===''||e.lat==null)&&e.coords){const g=parseGeo(e.coords);if(g){a=g[0];b=g[1]}}return okGeo(a,b)?[a.toFixed(5),b.toFixed(5)]:null};
+
+$('#gps').addEventListener('click',()=>{
+ if(!navigator.geolocation){$('#geo').textContent='Este navegador no da la ubicación.';return}
+ $('#geo').textContent='Buscando posición…';
+ navigator.geolocation.getCurrentPosition(p=>{
+  F.lat.value=p.coords.latitude.toFixed(5);F.lon.value=p.coords.longitude.toFixed(5);
+  if(geoLive())$('#geo').insertAdjacentText('beforeend',' · precisión ±'+Math.round(p.coords.accuracy)+' m');
+  meteo(false);
+ },err=>{$('#geo').textContent=err.code===1?'Permiso denegado. En el iPhone: Ajustes › Privacidad › Localización › Safari: "Al usar la app".':'No se pudo obtener la ubicación ('+err.message+').'},
+ {enableHighAccuracy:true,timeout:20000,maximumAge:60000});
+});
+
+/* Tiempo (Open-Meteo) */
+const WMO=c=>c<=1?'Soleado':c===2?'Poco nuboso':c===3?'Nublado':(c===45||c===48)?'Niebla':(c>=71&&c<=77)||c===85||c===86?'Nieve':c>=95?'Tormenta':(c>=51&&c<=67)||(c>=80&&c<=82)?'Lluvia':'';
+const metMsg=t=>$('#metMsg').textContent=t;
+async function meteo(force){
+ const a=num(F.lat.value),b=num(F.lon.value);
+ if(!okGeo(a,b)){if(force)metMsg('Primero pon la ubicación.');return}
+ if(!force&&['temp','tMin','tMax','viento','hum','lluvia'].every(k=>F[k].value))return;
+ const f=F.fecha.value||hoy();
+ const dias=Math.round((new Date(hoy())-new Date(f))/864e5);
+ if(dias<-15){metMsg('Solo hay previsión hasta 16 días vista.');return}
+ const base=dias>80?'https://archive-api.open-meteo.com/v1/archive':'https://api.open-meteo.com/v1/forecast';
+ let u=`${base}?latitude=${a}&longitude=${b}&timezone=auto&start_date=${f}&end_date=${f}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max&hourly=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m`;
+ if(dias===0)u+='&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m';
+ const set=(k,v)=>{if(v==null||!isFinite(v))return;if(force||!F[k].value)F[k].value=dec(v)};
+ metMsg('Consultando el tiempo…');$('#met').disabled=true;
+ try{
+  const r=await fetch(u);const j=await r.json();if(j.error)throw new Error(j.reason||'error');
+  const D=j.daily,H=j.hourly;
+  set('tMin',D.temperature_2m_min[0]);set('tMax',D.temperature_2m_max[0]);set('lluvia',D.precipitation_sum[0]);
+  let code;
+  if(j.current){const c=j.current;set('temp',c.temperature_2m);set('hum',c.relative_humidity_2m);set('viento',c.wind_speed_10m);code=c.weather_code}
+  else{const h=Math.min(23,parseInt((F.hLle.value||'18').slice(0,2))||18);set('temp',H.temperature_2m[h]);set('hum',H.relative_humidity_2m[h]);set('viento',H.wind_speed_10m[h]);code=H.weather_code[h]??D.weather_code[0]}
+  const w=WMO(code);if(w&&(force||!F.tiempo.value))F.tiempo.value=w;
+  metMsg('Tiempo del '+fFecha(f)+(j.current?' (ahora)':' a las '+(F.hLle.value||'18:00'))+' según Open-Meteo. Puedes cambiarlo a mano.');
+ }catch(e){metMsg(navigator.onLine?'No se pudo traer el tiempo ('+e.message+'). Rellénalo a mano.':'Sin conexión: rellena el tiempo a mano.')}
+ finally{$('#met').disabled=false}
+}
+$('#met').addEventListener('click',()=>meteo(true));
+
+/* Formulario */
+const lastKm=()=>{let best=null;for(const e of items.values()){if(num(e.kmFin)&&(!best||String(e.fecha)>String(best.fecha)))best=e}return best?best.kmFin:''};
+const reset=()=>{
+ F.reset();editing=null;rating=0;paint();
+ F.fecha.value=hoy();F.kmIni.value=lastKm();
+ $('#fT').textContent='Nueva etapa';$('#save').textContent='Guardar etapa';$('#cancel').hidden=true;live();geoLive();
+ metMsg('Usa la fecha y la ubicación. Datos de Open-Meteo; puedes cambiarlos a mano.');
+};
+const read=()=>{
+ const o={};
+ for(const el of F.elements){if(!el.name)continue;o[el.name]=el.type==='checkbox'?el.checked:el.value.trim()}
+ for(const k of NUMK){const v=String(o[k]??'').trim();o[k]=v===''?'':num(v)}
+ o.val=rating||'';return o;
+};
+const fill=e=>{
+ for(const el of F.elements){if(!el.name)continue;if(el.type==='checkbox')el.checked=!!e[el.name];else{const v=e[el.name];el.value=v==null?'':(typeof v==='number'&&!['kmIni','kmFin'].includes(el.name)?String(v).replace('.',','):v)}}
+ const g=entGeo(e);if(g){F.lat.value=g[0];F.lon.value=g[1]}
+ rating=num(e.val);paint();live();geoLive();
+};
+
+/* Resumen y lista */
+const stats=()=>{
+ let km=0,lit=0,g=0,n=0;
+ for(const e of items.values()){
+  const d=num(e.kmFin)-num(e.kmIni);km+=(d>0&&num(e.kmIni)>0)?d:0;
+  if(e.tipo)n++;g+=num(e.cPern)+num(e.cComb)+num(e.cPeaje)+num(e.cOtros);lit+=num(e.litros);
+ }
+ $('#sE').textContent=items.size;$('#sK').textContent=km.toLocaleString('es-ES');$('#sN').textContent=n;
+ $('#sC').textContent=(lit>0&&km>0)?(lit/km*100).toFixed(1).replace('.',','):'–';$('#sG').textContent=eur(g);
+};
+const render=()=>{
+ stats();
+ const q=$('#q').value.trim().toLowerCase();
+ const arr=[...items.values()].sort((a,b)=>(String(b.fecha)+b.hSal).localeCompare(String(a.fecha)+a.hSal))
+  .filter(e=>!q||Object.values(e).join(' ').toLowerCase().includes(q));
+ if(!arr.length){L.innerHTML=`<p class="empty">${items.size?'Nada coincide con la búsqueda.':'Aún no hay etapas. Rellena el formulario para empezar la bitácora.'}</p>`;return}
+ L.innerHTML=arr.map(e=>{
+  const d=num(e.kmFin)-num(e.kmIni),km=(d>0&&num(e.kmIni)>0)?d:0;
+  const g=num(e.cPern)+num(e.cComb)+num(e.cPeaje)+num(e.cOtros);
+  const tags=CHK.filter(k=>e[k]).map(k=>`<span>${CHKN[k]}</span>`).join('');
+  const geo=entGeo(e);
+  const t=[e.tiempo,e.temp!==''&&e.temp!=null?dec(num(e.temp))+' °C':'',[(e.tMin!==''&&e.tMin!=null)?'mín '+dec(num(e.tMin)):'',(e.tMax!==''&&e.tMax!=null)?'máx '+dec(num(e.tMax)):''].filter(Boolean).join(' / '),num(e.viento)?dec(num(e.viento))+' km/h':'',num(e.lluvia)?dec(num(e.lluvia))+' mm':''].filter(Boolean).join(' · ');
+  return `<article class="e">
+   <div class="d">${esc(fFecha(e.fecha))}${e.hSal?' · '+esc(e.hSal):''}${e.hLle?'–'+esc(e.hLle):''}</div>
+   <h3>${e.origen?esc(e.origen)+' → ':''}${esc(e.destino)}</h3>
+   <div class="m">
+    ${km?`<span><b>${km.toLocaleString('es-ES')}</b> km</span>`:''}
+    ${e.tipo?`<span>${esc(e.tipo)}${e.lugar?': '+esc(e.lugar):''}</span>`:''}
+    ${num(e.litros)?`<span><b>${esc(dec(num(e.litros)))}</b> l</span>`:''}
+    ${g?`<span>Gasto <b>${eur(g)}</b></span>`:''}
+    ${num(e.val)?`<span style="color:var(--sun)">${'★'.repeat(num(e.val))}</span>`:''}
+   </div>
+   ${t?`<div class="m"><span>${esc(t)}</span></div>`:''}
+   ${tags?`<div class="tags">${tags}</div>`:''}
+   ${geo?`<div class="m"><span>${geo[0]}, ${geo[1]}</span><span>${mapLinks(geo[0],geo[1])}</span></div>`:''}
+   ${e.notas?`<p>${esc(e.notas)}</p>`:''}
+   <div class="a"><button class="btn ed" data-id="${esc(e.id)}">Editar</button><button class="btn del" data-id="${esc(e.id)}">Borrar</button></div>
+  </article>`}).join('');
+};
+$('#q').addEventListener('input',render);
+
+/* Sincronización con Google Sheets */
+let syncing=false;
+const hora=()=>new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
+const pend=()=>cola.length?' '+cola.length+' cambio(s) pendientes de enviar.':'';
+async function api(body){
+ const r=await fetch(cfg.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...body,token:cfg.token})});
+ const j=await r.json();if(!j.ok)throw new Error(j.error||'error');return j;
+}
+async function sync(){
+ if(!cfg.url){st.textContent='Sin Google Sheets: los datos se guardan solo en este dispositivo.';return}
+ if(syncing)return;syncing=true;st.textContent='Sincronizando…';
+ try{
+  while(cola.length){await api(cola[0]);cola.shift();saveLocal()}
+  const r=await fetch(cfg.url+(cfg.url.includes('?')?'&':'?')+'token='+encodeURIComponent(cfg.token));
+  const j=await r.json();if(!j.ok)throw new Error(j.error||'error');
+  items=new Map(j.items.map(e=>[e.id,e]));saveLocal();render();
+  if(!editing&&!F.kmIni.value)F.kmIni.value=lastKm();
+  st.textContent='Sincronizado con Google Sheets a las '+hora()+'.';
+ }catch(e){st.textContent=(navigator.onLine?'No se pudo sincronizar ('+e.message+').':'Sin conexión: trabajando con la copia del dispositivo.')+pend()}
+ finally{syncing=false}
+}
+const encolar=op=>{
+ if(op.action==='set'&&op.entry)cola=cola.filter(o=>!(o.action==='set'&&o.entry&&o.entry.id===op.entry.id));
+ cola.push(op);saveLocal();
+};
+$('#sync').addEventListener('click',sync);
+addEventListener('online',sync);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync()});
+
+/* Guardar / editar / borrar */
+F.addEventListener('submit',e=>{
+ e.preventDefault();
+ const o=read();
+ if(num(o.kmIni)&&num(o.kmFin)&&num(o.kmFin)<num(o.kmIni)){msg.textContent='Los km de llegada son menores que los de salida.';return}
+ if(o.lat!==''||o.lon!==''){if(!okGeo(num(o.lat),num(o.lon))){msg.textContent='Revisa las coordenadas.';return}}
+ o.id=editing||('e'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
+ o.guardado=new Date().toISOString();
+ items.set(o.id,o);encolar({action:'set',entry:o});render();
+ msg.textContent=editing?'Cambios guardados.':'Etapa guardada.';reset();sync();
+});
+L.addEventListener('click',ev=>{
+ const b=ev.target.closest('button');if(!b)return;const id=b.dataset.id;
+ if(b.classList.contains('ed')){const e=items.get(id);if(!e)return;editing=id;fill(e);
+  $('#fT').textContent='Editando etapa';$('#save').textContent='Guardar cambios';$('#cancel').hidden=false;
+  F.scrollIntoView({behavior:'smooth'});return}
+ if(b.classList.contains('del')){
+  if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='¿Seguro? Pulsa otra vez';setTimeout(()=>{b.classList.remove('sure');b.textContent='Borrar'},4000);return}
+  items.delete(id);encolar({action:'del',id});saveLocal();render();if(editing===id)reset();sync();
+ }
+});
+$('#cancel').addEventListener('click',reset);
+$('#clear').addEventListener('click',reset);
+
+/* Ajustes */
+$('#cUrl').value=cfg.url;$('#cTok').value=cfg.token;
+if(!cfg.url)$('#cfgBox').open=true;
+$('#cSave').addEventListener('click',()=>{
+ cfg={url:$('#cUrl').value.trim(),token:$('#cTok').value.trim()};LS.set('bit_cfg',cfg);
+ if(cfg.url&&items.size&&!LS.get('bit_subido',false)){encolar({action:'set',entries:[...items.values()]});LS.set('bit_subido',true)}
+ sync();
+});
+
+/* CSV */
+const toCSV=()=>{
+ const q=v=>{v=typeof v==='boolean'?(v?'Sí':''):String(v??'');if(/^\d+\.\d+$/.test(v))v=v.replace('.',',');return /[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+ const rows=[...items.values()].sort((a,b)=>(String(a.fecha)+a.hSal).localeCompare(String(b.fecha)+b.hSal));
+ return '﻿'+[COLS.map(c=>c[1]).join(';'),...rows.map(e=>COLS.map(c=>q(e[c[0]])).join(';'))].join('\r\n');
+};
+$('#csv').addEventListener('click',()=>{
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([toCSV()],{type:'text/csv;charset=utf-8'}));
+ a.download='bitacora_autocaravana_'+hoy()+'.csv';document.body.appendChild(a);a.click();
+ setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+});
+const parseCSV=t=>{t=t.replace(/^﻿/,'');const rows=[];let row=[],f='',q=false;
+ for(let i=0;i<t.length;i++){const c=t[i];
+  if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+  else if(c==='"')q=true;else if(c===';'){row.push(f);f=''}else if(c==='\n'){row.push(f);rows.push(row);row=[];f=''}else if(c!=='\r')f+=c}
+ if(f||row.length){row.push(f);rows.push(row)}return rows};
+$('#imp').addEventListener('change',async e=>{
+ const file=e.target.files[0];if(!file)return;
+ const rows=parseCSV(await file.text());const head=rows.shift()||[];
+ const lab=Object.fromEntries(COLS.map(([k,l])=>[l,k]));lab['Coordenadas']='coords';lab['Coste pernocta']='cPern';
+ const keys=head.map(h=>lab[h.trim()]);
+ const nuevos=[];
+ for(const r of rows){if(!r.some(x=>x.trim()))continue;
+  const o={};keys.forEach((k,i)=>{if(k)o[k]=(r[i]??'').trim()});
+  for(const k of CHK)o[k]=/^(sí|si|true|verdadero|1)$/i.test(o[k]||'');
+  if(o.coords&&!o.lat){const g=parseGeo(o.coords);if(g){o.lat=g[0];o.lon=g[1]}}delete o.coords;
+  for(const k of NUMK){const v=String(o[k]??'').trim();o[k]=v===''?'':num(v)}
+  o.id=o.id||('e'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
+  o.guardado=new Date().toISOString();items.set(o.id,o);nuevos.push(o)}
+ if(nuevos.length)encolar({action:'set',entries:nuevos});
+ saveLocal();render();e.target.value='';
+ msg.textContent=nuevos.length+' etapa(s) importadas.';sync();
+});
+
+/* Inicio */
+render();reset();sync();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>

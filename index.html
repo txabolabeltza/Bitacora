@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Bitácora de la autocaravana
-  VERSION = "v11"
+  VERSION = "v12"
   v1  Versión dentro de Claude: formulario, diario, totales, CSV.
   v2  Coordenadas en latitud/longitud decimal, pegar coordenadas o enlaces de mapa.
   v3  App independiente (GitHub Pages): icono, sin conexión, GPS, Google Sheets, CSV, tiempo de Open-Meteo.
@@ -18,6 +18,7 @@
   v7  Sección Visitas (líneas de texto que se añaden solas, hasta 6). Quitado el botón Vaciar.
   v8  Dos temperaturas por momento: °C mío (a mano) y °C web (Open-Meteo ajustado a la altura, editable).
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
+  v12 Ajustes: botón Ver clave y Probar conexión con diagnóstico detallado.
   v11 Sincronización por GET (Safari del iPhone fallaba con POST: "Load failed"). Requiere Codigo.gs v11.
   v10 Peajes y Parking en una fila de tres columnas; Lugar en línea propia y Ciudad/Provincia/País en otra.
   v9  Horas como texto con teclado numérico (sin selector): 730, 0730, 7.30 o 7 se convierten en 07:30 / 07:00.
@@ -268,8 +269,10 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
  <details class="box" id="cfgBox">
   <summary>Ajustes: Google Sheets y copias</summary>
   <label style="margin-top:6px">URL de la aplicación web (Apps Script)<input id="cUrl" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off"></label>
-  <label style="margin-top:6px">Clave<input id="cTok" type="password" autocapitalize="off"></label>
-  <div class="acts"><button class="btn pri" id="cSave" type="button">Guardar y sincronizar</button></div>
+  <label style="margin-top:6px">Clave</label>
+  <div style="display:flex;gap:6px"><input id="cTok" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" style="flex:1"><button class="btn" id="cVer" type="button">Ver</button></div>
+  <div class="acts"><button class="btn pri" id="cSave" type="button">Guardar y sincronizar</button><button class="btn" id="cTest" type="button">Probar conexión</button></div>
+  <p class="small" id="cRes"></p>
   <p class="small">Sin URL, los datos se guardan solo en este dispositivo.</p>
   <div class="acts">
    <button class="btn" id="csv" type="button">Exportar CSV</button>
@@ -283,7 +286,7 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
 
 <script>
 {
-const VERSION="v11";
+const VERSION="v12";
 const $=s=>document.querySelector(s);
 const F=$('#f'),L=$('#L'),msg=$('#msg'),st=$('#st');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -624,7 +627,7 @@ async function api(body){
   const data=JSON.stringify(op.action==='del'?{id:op.id}:{entry:limpio(op.entry)});
   const u=cfg.url+(cfg.url.includes('?')?'&':'?')+'token='+encodeURIComponent(cfg.token)+'&action='+op.action+'&data='+encodeURIComponent(data);
   let j;
-  try{const r=await fetch(u);j=await r.json()}catch(e){throw new Error(navigator.onLine?'no responde el script de Google; ¿implementaste la versión nueva de Codigo.gs?':'sin conexión')}
+  try{const r=await fetch(u);j=await r.json()}catch(e){throw new Error(navigator.onLine?'no responde el script de Google ('+(e.message||e)+'). Prueba «Probar conexión» en Ajustes':'sin conexión')}
   if(!j.ok)throw new Error(j.error||'error');
  }
  return {ok:true};
@@ -674,6 +677,18 @@ L.addEventListener('click',ev=>{
 
 /* Ajustes */
 $('#cUrl').value=cfg.url;$('#cTok').value=cfg.token;
+$('#cVer').addEventListener('click',()=>{const t=$('#cTok');const v=t.type==='password';t.type=v?'text':'password';$('#cVer').textContent=v?'Ocultar':'Ver'});
+$('#cTest').addEventListener('click',async()=>{
+ const url=$('#cUrl').value.trim(),tok=$('#cTok').value.trim(),out=$('#cRes');
+ if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(url)){out.textContent='La URL no tiene la forma correcta: debe empezar por https://script.google.com/macros/s/ y terminar en /exec (sin nada detrás).';return}
+ out.textContent='Probando…';
+ const u=url+'?token='+encodeURIComponent(tok);
+ let r,txt;
+ try{r=await fetch(u);txt=await r.text()}catch(e){out.textContent='No llega a Google ('+(e.message||e)+'). Causas habituales: en Apps Script, «Quién tiene acceso» no está en «Cualquier usuario», o no se implementó una versión nueva tras cambiar el código.';return}
+ let j;try{j=JSON.parse(txt)}catch(e){out.textContent='Google responde pero no con datos de la bitácora (estado '+r.status+'). Suele ser que pide iniciar sesión: pon «Quién tiene acceso: Cualquier usuario» e implementa una versión nueva.';return}
+ if(!j.ok){out.textContent=j.error==='clave incorrecta'?'Conecta, pero la clave no coincide con la de Codigo.gs (mira mayúsculas, espacios y que guardaste e implementaste una versión nueva).':'Conecta, pero responde: '+j.error;return}
+ out.textContent='Conexión correcta: script '+(j.version||'?')+', '+(j.items?j.items.length:0)+' etapas en la hoja.'+(parseInt(String(j.version||'v0').slice(1))<11?' Ojo: el script es antiguo; pega Codigo.gs v11 e implementa una versión nueva.':'');
+});
 $('#cSave').addEventListener('click',()=>{
  cfg={url:$('#cUrl').value.trim(),token:$('#cTok').value.trim()};LS.set('bit_cfg',cfg);
  if(cfg.url&&items.size&&!LS.get('bit_subido',false)){encolar({action:'set',entries:[...items.values()]});LS.set('bit_subido',true)}

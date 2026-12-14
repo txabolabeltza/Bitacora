@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Bitácora de la autocaravana
-  VERSION = "v12"
+  VERSION = "v14"
   v1  Versión dentro de Claude: formulario, diario, totales, CSV.
   v2  Coordenadas en latitud/longitud decimal, pegar coordenadas o enlaces de mapa.
   v3  App independiente (GitHub Pages): icono, sin conexión, GPS, Google Sheets, CSV, tiempo de Open-Meteo.
@@ -18,6 +18,10 @@
   v7  Sección Visitas (líneas de texto que se añaden solas, hasta 6). Quitado el botón Vaciar.
   v8  Dos temperaturas por momento: °C mío (a mano) y °C web (Open-Meteo ajustado a la altura, editable).
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
+  v14 Revisión completa. App y script con el mismo número (Codigo_v14.gs). Etapas largas se envían en partes.
+      Errores de Google se muestran con su texto. No se pierden etapas locales que aún no estaban en la hoja.
+      Título de etapa con ciudad o lugar si falta el destino. Ajustes se abre solo si falta la URL.
+  v13 Conexión con Google por JSONP (etiqueta script): fetch quedaba bloqueado ("Failed to fetch"). Requiere Codigo_v12.gs.
   v12 Ajustes: botón Ver clave y Probar conexión con diagnóstico detallado.
   v11 Sincronización por GET (Safari del iPhone fallaba con POST: "Load failed"). Requiere Codigo.gs v11.
   v10 Peajes y Parking en una fila de tres columnas; Lugar en línea propia y Ciudad/Provincia/País en otra.
@@ -286,7 +290,7 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
 
 <script>
 {
-const VERSION="v12";
+const VERSION="v14";
 const $=s=>document.querySelector(s);
 const F=$('#f'),L=$('#L'),msg=$('#msg'),st=$('#st');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -316,6 +320,7 @@ let items=new Map(LS.get('bit_items',[]).map(e=>[e.id,e]));
 let cola=LS.get('bit_cola',[]);
 const saveLocal=()=>{LS.set('bit_items',[...items.values()]);LS.set('bit_cola',cola)};
 let editing=null,estado='curso',rating=0;
+let sincIds=new Set(LS.get('bit_sinc',[]));
 
 /* Estado del tiempo (selección múltiple) */
 $('#wx').innerHTML=WX.map(w=>`<label><input type="checkbox" value="${w}">${w}</label>`).join('');
@@ -594,7 +599,7 @@ const render=()=>{
   const donde=[e.sitio,e.ciudad,e.prov,e.pais].filter(Boolean).join(', ');
   return `<article class="e${e.estado==='curso'?' curso':''}">
    <div class="d">${esc(fFecha(e.fecha))}${e.estado==='curso'?' · EN CURSO':''}</div>
-   <h3>${e.origen?esc(e.origen)+' → ':''}${esc(e.destino||'…')}</h3>
+   <h3>${e.origen?esc(e.origen)+' → ':''}${esc(e.destino||e.ciudad||e.lugar||e.sitio||(e.origen?'…':'Etapa sin destino'))}</h3>
    ${moms?`<div class="m"><span>${esc(moms)}</span></div>`:''}
    <div class="m">
     ${km?`<span><b>${km.toLocaleString('es-ES')}</b> km</span>`:''}
@@ -619,17 +624,54 @@ $('#q').addEventListener('input',render);
 let syncing=false;
 const hora=()=>new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
 const pend=()=>cola.length?' '+cola.length+' cambio(s) pendientes de enviar.':'';
-/* Envío por GET (una etapa por petición): Safari del iPhone no envía bien el POST a Apps Script */
+/* JSONP: Google bloquea fetch desde otra web, pero no la carga de un <script> */
+let jn=0;
+const jsonp=url=>new Promise((res,rej)=>{
+ const cb='__bit'+(++jn)+Date.now().toString(36),s=document.createElement('script');
+ const fin=()=>{clearTimeout(t);try{delete window[cb]}catch(e){window[cb]=undefined}s.remove()};
+ let hecho=false;
+ const t=setTimeout(()=>{fin();rej(new Error('Google no contesta (tiempo agotado)'))},25000);
+ window[cb]=d=>{hecho=true;fin();res(d)};
+ s.onload=()=>{if(!hecho){fin();rej(new Error('Google responde pero no con la bitácora: revisa que la URL sea la de la última implementación y que esté implementado Codigo_'+VERSION+'.gs con acceso «Cualquier usuario»'))}};
+ s.onerror=()=>{fin();rej(new Error(navigator.onLine?'no se pudo contactar con Google: revisa la URL':'sin conexión'))};
+ s.src=url+(url.includes('?')?'&':'?')+'callback='+cb;document.head.appendChild(s);
+});
+/* Envío por GET (una etapa por petición). Si una etapa es muy larga se envía en varias partes */
 const limpio=e=>Object.fromEntries(Object.entries(e).filter(([k,v])=>v!==''&&v!=null&&v!==false));
+const LIM=3500;
+const tam=o=>encodeURIComponent(JSON.stringify(o)).length;
+function partes(e){
+ const id=e.id,out=[];let cur={id};
+ for(const [k,v] of Object.entries(limpio(e))){
+  if(k==='id')continue;
+  if(tam({[k]:v})>LIM&&typeof v==='string'){
+   let resto=v,primero=true;
+   while(resto){let n=Math.min(resto.length,900);while(n>1&&tam({[k]:resto.slice(0,n)})>LIM)n=Math.floor(n/2);
+    out.push({f:{id,[k]:resto.slice(0,n)},append:primero?[]:[k]});primero=false;resto=resto.slice(n)}
+   continue}
+  if(tam({...cur,[k]:v})>LIM){out.push({f:cur,append:[]});cur={id}}
+  cur[k]=v;
+ }
+ out.unshift({f:cur,append:[]});
+ return out;
+}
+const PERMANENTE=/datos no válidos|acción desconocida/;
+async function llamar(action,data){
+ const u=cfg.url+(cfg.url.includes('?')?'&':'?')+'token='+encodeURIComponent(cfg.token)+'&action='+action+'&data='+encodeURIComponent(JSON.stringify(data));
+ const j=await jsonp(u);
+ if(!j.ok){if(PERMANENTE.test(j.error||''))return false;throw new Error(j.error||'error')}
+ return true;
+}
 async function api(body){
  const ops=body.entries?body.entries.map(e=>({action:'set',entry:e})):[body];
  for(const op of ops){
-  const data=JSON.stringify(op.action==='del'?{id:op.id}:{entry:limpio(op.entry)});
-  const u=cfg.url+(cfg.url.includes('?')?'&':'?')+'token='+encodeURIComponent(cfg.token)+'&action='+op.action+'&data='+encodeURIComponent(data);
-  let j;
-  try{const r=await fetch(u);j=await r.json()}catch(e){throw new Error(navigator.onLine?'no responde el script de Google ('+(e.message||e)+'). Prueba «Probar conexión» en Ajustes':'sin conexión')}
-  if(!j.ok)throw new Error(j.error||'error');
+  if(op.action==='del'){await llamar('del',{id:op.id});sincIds.delete(op.id);continue}
+  const ps=partes(op.entry);
+  await llamar('set',{entry:ps[0].f});
+  for(const p of ps.slice(1))await llamar('merge',{fields:p.f,append:p.append});
+  sincIds.add(op.entry.id);
  }
+ LS.set('bit_sinc',[...sincIds]);
  return {ok:true};
 }
 async function sync(){
@@ -637,9 +679,12 @@ async function sync(){
  if(syncing)return;syncing=true;st.textContent='Sincronizando…';
  try{
   while(cola.length){await api(cola[0]);cola.shift();saveLocal()}
-  const r=await fetch(cfg.url+(cfg.url.includes('?')?'&':'?')+'token='+encodeURIComponent(cfg.token));
-  const j=await r.json();if(!j.ok)throw new Error(j.error||'error');
-  items=new Map(j.items.map(e=>[e.id,e]));saveLocal();render();
+  const j=await jsonp(cfg.url+(cfg.url.includes('?')?'&':'?')+'token='+encodeURIComponent(cfg.token));if(!j.ok)throw new Error(j.error||'error');
+  /* Etapas locales que nunca llegaron a la hoja no se pierden: se vuelven a enviar */
+  const rem=new Map(j.items.map(e=>[e.id,e]));
+  for(const [id,e] of items)if(!rem.has(id)&&!sincIds.has(id)){rem.set(id,e);encolar({action:'set',entry:e})}
+  items=rem;sincIds=new Set(j.items.map(e=>e.id));LS.set('bit_sinc',[...sincIds]);saveLocal();render();
+  if(cola.length){setTimeout(sync,500)}
   if(!editing&&!LS.get('bit_borr',null)){const c=enCurso();if(c)abrir(c);else prefill()}
   st.textContent='Sincronizado con Google Sheets a las '+hora()+'.';
  }catch(e){st.textContent=(navigator.onLine?'No se pudo sincronizar ('+e.message+').':'Sin conexión: trabajando con la copia del dispositivo.')+pend()}
@@ -676,18 +721,17 @@ L.addEventListener('click',ev=>{
 });
 
 /* Ajustes */
-$('#cUrl').value=cfg.url;$('#cTok').value=cfg.token;
+$('#cUrl').value=cfg.url;$('#cTok').value=cfg.token;if(!cfg.url)$('#cfgBox').open=true;
 $('#cVer').addEventListener('click',()=>{const t=$('#cTok');const v=t.type==='password';t.type=v?'text':'password';$('#cVer').textContent=v?'Ocultar':'Ver'});
 $('#cTest').addEventListener('click',async()=>{
  const url=$('#cUrl').value.trim(),tok=$('#cTok').value.trim(),out=$('#cRes');
  if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(url)){out.textContent='La URL no tiene la forma correcta: debe empezar por https://script.google.com/macros/s/ y terminar en /exec (sin nada detrás).';return}
  out.textContent='Probando…';
  const u=url+'?token='+encodeURIComponent(tok);
- let r,txt;
- try{r=await fetch(u);txt=await r.text()}catch(e){out.textContent='No llega a Google ('+(e.message||e)+'). Causas habituales: en Apps Script, «Quién tiene acceso» no está en «Cualquier usuario», o no se implementó una versión nueva tras cambiar el código.';return}
- let j;try{j=JSON.parse(txt)}catch(e){out.textContent='Google responde pero no con datos de la bitácora (estado '+r.status+'). Suele ser que pide iniciar sesión: pon «Quién tiene acceso: Cualquier usuario» e implementa una versión nueva.';return}
+ let j;
+ try{j=await jsonp(u)}catch(e){out.textContent='No funciona: '+e.message+'.';return}
  if(!j.ok){out.textContent=j.error==='clave incorrecta'?'Conecta, pero la clave no coincide con la de Codigo.gs (mira mayúsculas, espacios y que guardaste e implementaste una versión nueva).':'Conecta, pero responde: '+j.error;return}
- out.textContent='Conexión correcta: script '+(j.version||'?')+', '+(j.items?j.items.length:0)+' etapas en la hoja.'+(parseInt(String(j.version||'v0').slice(1))<11?' Ojo: el script es antiguo; pega Codigo.gs v11 e implementa una versión nueva.':'');
+ out.textContent='Conexión correcta: script '+(j.version||'?')+', '+(j.items?j.items.length:0)+' etapas en la hoja.'+(j.version!==VERSION?' Ojo: la app es '+VERSION+' y el script '+(j.version||'?')+'. Pega Codigo_'+VERSION+'.gs, guarda e implementa.':'');
 });
 $('#cSave').addEventListener('click',()=>{
  cfg={url:$('#cUrl').value.trim(),token:$('#cTok').value.trim()};LS.set('bit_cfg',cfg);

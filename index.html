@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Bitácora de la autocaravana
-  VERSION = "v19b"
+  VERSION = "v20"
   v1  Versión dentro de Claude: formulario, diario, totales, CSV.
   v2  Coordenadas en latitud/longitud decimal, pegar coordenadas o enlaces de mapa.
   v3  App independiente (GitHub Pages): icono, sin conexión, GPS, Google Sheets, CSV, tiempo de Open-Meteo.
@@ -18,6 +18,10 @@
   v7  Sección Visitas (líneas de texto que se añaden solas, hasta 6). Quitado el botón Vaciar.
   v8  Dos temperaturas por momento: °C mío (a mano) y °C web (Open-Meteo ajustado a la altura, editable).
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
+  v20 Tres temperaturas por momento: °C mío, °C web (registrado, cuando el momento ya pasó) y ≈ prev (previsión,
+      si el momento aún no ha llegado; se conserva para comparar). "Traer tiempo" en fecha futura muestra la
+      previsión como aviso sin guardarla. Al abrir otra etapa se descarta el borrador de la anterior.
+      Requiere Codigo_v20.gs (la clave se recuerda al actualizar el código).
   v19b Fechas que lleguen de la hoja en otros formatos (261209, 09-12-2026, 9/12/2026…) se entienden.
        Si la etapa abierta no tiene cambios sin guardar, el formulario se refresca con lo que llega de la hoja.
        Sección "Etapa" (antes Ruta): Viaje (fijo) y Etapa nº (por orden de fecha en el viaje); debajo Fecha,
@@ -106,11 +110,12 @@ details.sec:not([open])>summary::after{content:"▸"}
 label{display:block;font-size:12px;color:var(--mute);font-weight:600}
 input,select,textarea{display:block;width:100%;margin-top:2px;min-height:40px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg)}
 textarea{min-height:64px;resize:vertical}
-.mom{display:grid;grid-template-columns:58px minmax(0,1fr) 66px 66px;gap:6px;align-items:center;margin-top:4px}
+.mom{display:grid;grid-template-columns:56px minmax(0,1fr) 54px 54px 54px;gap:6px;align-items:center;margin-top:4px}
 .vl{margin-top:4px}
 .mom>span{font-size:13px;font-weight:700;color:var(--mute)}
 .mom input{margin:0}
 input.web{color:var(--mute);font-style:italic}
+input.prev{color:var(--mute);opacity:.75;font-style:italic;border-style:dashed}
 .momh{font-size:11px;color:var(--mute);font-weight:600;margin-top:6px}
 .chk{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .chk label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:0 12px;min-height:40px;color:var(--ink);font-size:14px;cursor:pointer}
@@ -215,10 +220,10 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
    <div style="align-self:end"><button class="btn" type="button" id="gpsO" style="width:100%">GPS salida</button></div>
   </div>
   <p class="calc" id="geoO"></p>
-  <div class="mom momh"><span></span><span>Hora</span><span>°C mío</span><span>°C web</span></div>
-  <div class="mom"><span>Arriba</span><input class="hora" name="hArr" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tArr" inputmode="decimal" autocapitalize="off"><input class="web" name="wArr" inputmode="decimal" autocapitalize="off"></div>
-  <div class="mom"><span>Salida</span><input class="hora" name="hSal" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tSal" inputmode="decimal" autocapitalize="off"><input class="web" name="wSal" inputmode="decimal" autocapitalize="off"></div>
-  <p class="calc" id="tO">°C web: Open-Meteo a esa hora y altura. Se rellena solo y se puede cambiar.</p>
+  <div class="mom momh"><span></span><span>Hora</span><span>°C mío</span><span>°C web</span><span>≈ prev</span></div>
+  <div class="mom"><span>Arriba</span><input class="hora" name="hArr" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tArr" inputmode="decimal" autocapitalize="off"><input class="web" name="wArr" inputmode="decimal" autocapitalize="off"><input class="prev" name="pArr" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
+  <div class="mom"><span>Salida</span><input class="hora" name="hSal" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tSal" inputmode="decimal" autocapitalize="off"><input class="web" name="wSal" inputmode="decimal" autocapitalize="off"><input class="prev" name="pSal" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
+  <p class="calc" id="tO">°C web: registrado a esa hora (cuando ya pasó). ≈ prev: previsión (si aún no ha llegado). Editables.</p>
   <input name="altO" hidden>
  </details>
 
@@ -315,9 +320,9 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
    <label>Km llegada<input name="kmFin" inputmode="numeric"></label>
   </div>
   <p class="calc">Recorridos: <b id="kmR">–</b></p>
-  <div class="mom momh"><span></span><span>Hora</span><span>°C mío</span><span>°C web</span></div>
-  <div class="mom"><span>Llegada</span><input class="hora" name="hLle" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tLle" inputmode="decimal" autocapitalize="off"><input class="web" name="wLle" inputmode="decimal" autocapitalize="off"></div>
-  <div class="mom"><span>Final</span><input class="hora" name="hFin" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tFin" inputmode="decimal" autocapitalize="off"><input class="web" name="wFin" inputmode="decimal" autocapitalize="off"></div>
+  <div class="mom momh"><span></span><span>Hora</span><span>°C mío</span><span>°C web</span><span>≈ prev</span></div>
+  <div class="mom"><span>Llegada</span><input class="hora" name="hLle" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tLle" inputmode="decimal" autocapitalize="off"><input class="web" name="wLle" inputmode="decimal" autocapitalize="off"><input class="prev" name="pLle" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
+  <div class="mom"><span>Final</span><input class="hora" name="hFin" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tFin" inputmode="decimal" autocapitalize="off"><input class="web" name="wFin" inputmode="decimal" autocapitalize="off"><input class="prev" name="pFin" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
  </details>
 
  <div class="acts bar">
@@ -356,8 +361,8 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
 
 <script>
 {
-const VERSION="v19b";
-const SCRIPT_MIN=19; /* versión mínima de Codigo_vNN.gs que necesita esta app */
+const VERSION="v20";
+const SCRIPT_MIN=20; /* versión mínima de Codigo_vNN.gs que necesita esta app */
 const $=s=>document.querySelector(s);
 const F=$('#f'),L=$('#L'),msg=$('#msg'),st=$('#st');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -383,13 +388,13 @@ const dec=v=>String(Math.round(v*10)/10).replace('.',',');
 const nid=()=>'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const WX=['Soleado','Poco nuboso','Nublado','Niebla','Lluvia','Nieve','Tormenta','Viento','Calor','Frío'];
 const MOM=[['Arr','Arriba'],['Sal','Salida'],['Lle','Llegada'],['Fin','Final']];
-const NUMK=['kmIni','kmFin','tArr','tSal','tLle','tFin','litros','cComb','aguaL','cPeaje','cParking','cOtros','gi1','gi2','gi3','gi4','temp','tMin','tMax','lluvia','val','cPern','lat','lon','alt','latO','lonO','altO','wArr','wSal','wLle','wFin'];
+const NUMK=['kmIni','kmFin','tArr','tSal','tLle','tFin','litros','cComb','aguaL','cPeaje','cParking','cOtros','gi1','gi2','gi3','gi4','temp','tMin','tMax','lluvia','val','cPern','lat','lon','alt','latO','lonO','altO','wArr','wSal','wLle','wFin','pArr','pSal','pLle','pFin'];
 const COLS=[['id','ID'],['estado','Estado'],['fecha','Fecha'],['hArr','Hora arriba'],['tArr','°C mío arriba'],['hSal','Hora salida'],['tSal','°C mío salida'],
  ['origen','Origen'],['destino','Destino'],['kmIni','Km salida'],['kmFin','Km llegada'],['litros','Litros'],['cComb','Importe combustible'],['gasol','Gasolinera'],
  ['aguaL','Agua litros'],['grises','Grises'],['negras','Negras'],['cPeaje','Peajes'],['cParking','Parking'],['gc1','Gasto 1'],['gi1','Gasto 1 €'],['gc2','Gasto 2'],['gi2','Gasto 2 €'],['gc3','Gasto 3'],['gi3','Gasto 3 €'],['gc4','Gasto 4'],['gi4','Gasto 4 €'],['cOtros','Total gastos varios'],['notas','Notas'],
  ['tiempo','Tiempo'],['temp','Temperatura'],['tMin','Mínima'],['tMax','Máxima'],['lluvia','Lluvia mm'],['tipo','Pernocta'],['val','Estrellas'],['lugar','Lugar exacto'],
  ['cPern','Coste pernocta'],['lat','Latitud'],['lon','Longitud'],['alt','Altura m'],['sitio','Lugar'],['ciudad','Ciudad'],['prov','Provincia'],['pais','País'],
- ['hLle','Hora llegada'],['tLle','°C mío llegada'],['hFin','Hora final'],['tFin','°C mío final'],['latO','Latitud origen'],['lonO','Longitud origen'],['viaje','Viaje'],['vi1','Visita 1'],['vi2','Visita 2'],['vi3','Visita 3'],['vi4','Visita 4'],['vi5','Visita 5'],['vi6','Visita 6'],['wArr','°C web arriba'],['wSal','°C web salida'],['wLle','°C web llegada'],['wFin','°C web final'],['altO','Altura origen']];
+ ['hLle','Hora llegada'],['tLle','°C mío llegada'],['hFin','Hora final'],['tFin','°C mío final'],['latO','Latitud origen'],['lonO','Longitud origen'],['viaje','Viaje'],['vi1','Visita 1'],['vi2','Visita 2'],['vi3','Visita 3'],['vi4','Visita 4'],['vi5','Visita 5'],['vi6','Visita 6'],['wArr','°C web arriba'],['wSal','°C web salida'],['wLle','°C web llegada'],['wFin','°C web final'],['pArr','°C prev arriba'],['pSal','°C prev salida'],['pLle','°C prev llegada'],['pFin','°C prev final'],['altO','Altura origen']];
 $('#ver').textContent='Versión '+VERSION;
 
 /* Almacenamiento local */
@@ -522,6 +527,9 @@ F.addEventListener('change',e=>{const el=e.target;if(!el.classList||!el.classLis
 
 /* °C web a la hora escrita (Open-Meteo, ajustado a la altura). Arriba/Salida: origen; Llegada/Final: destino. */
 const MOMC={Arr:'O',Sal:'O',Lle:'D',Fin:'D'};
+/* ¿El momento (fecha + hora) todavía no ha llegado? Entonces su dato es previsión */
+const esFuturo=(f,h)=>{const m=String(f||'').match(/^(\d{4})-(\d{2})-(\d{2})$/),hh=normHora(h);if(!m||!hh)return false;
+ const [H,M]=hh.split(':').map(Number);return new Date(+m[1],+m[2]-1,+m[3],H,M).getTime()>Date.now()};
 const elev=al=>has(al)&&String(al).trim()!==''&&isFinite(num(al))?'&elevation='+Math.round(num(al)):'';
 const cacheT={};
 async function horasT(a,b,f,al){
@@ -605,21 +613,24 @@ async function tempsAuto(forzar=[]){
  const f=F.fecha.value;if(!f)return;
  let sinOrigen=false;
  for(const [m,t] of Object.entries(MOMC)){
-  const h=F['h'+m].value,wi=F['w'+m];
-  if(!normHora(h)||(wi.value&&wi.dataset.auto!=='1'&&!forzar.includes(m)))continue;
+  const h=F['h'+m].value;if(!normHora(h))continue;
+  const fut=esFuturo(f,h),wi=F['w'+m],pi=F['p'+m],dest=fut?pi:wi;
+  /* el dato registrado no puede existir para un momento futuro */
+  if(fut&&wi.value&&forzar.includes(m)){wi.value='';delete wi.dataset.auto}
+  if(dest.value&&dest.dataset.auto!=='1'&&!forzar.includes(m))continue;
   const c=coordsDe(t);if(!c){if(t==='O')sinOrigen=true;continue}
-  try{const v=await tempHora(c[0],c[1],f,h,c[2]);if(v!=null){wi.value=dec(v);wi.dataset.auto='1'}}catch(e){}
+  try{const v=await tempHora(c[0],c[1],f,h,c[2]);if(v!=null){dest.value=dec(v);dest.dataset.auto='1'}}catch(e){}
  }
  $('#tO').textContent=sinOrigen?'°C web de Arriba/Salida: faltan las coordenadas de salida (pulsa GPS salida o escríbelas).':'°C web: Open-Meteo a esa hora y altura. Se rellena solo y se puede cambiar.';
  borrador(forzar.length>0&&!abriendo);
 }
-const autoOff=()=>['wArr','wSal','wLle','wFin'].forEach(k=>delete F[k].dataset.auto);
+const autoOff=()=>['wArr','wSal','wLle','wFin','pArr','pSal','pLle','pFin'].forEach(k=>delete F[k].dataset.auto);
 F.addEventListener('change',e=>{const n=e.target.name||'';
  if(/^h(Arr|Sal|Lle|Fin)$/.test(n))tempsAuto([n.slice(1)]);
  else if(n==='fecha')tempsAuto(['Arr','Sal','Lle','Fin']);
  else if(['lat','lon','alt'].includes(n))tempsAuto(['Lle','Fin']);
  else if(n==='altO')tempsAuto(['Arr','Sal'])});
-F.addEventListener('input',e=>{const n=e.target.name||'';if(/^w(Arr|Sal|Lle|Fin)$/.test(n))delete e.target.dataset.auto});
+F.addEventListener('input',e=>{const n=e.target.name||'';if(/^[wp](Arr|Sal|Lle|Fin)$/.test(n))delete e.target.dataset.auto});
 
 /* Al volver la conexión: completar campos web vacíos de etapas guardadas (nunca toca lo escrito a mano) */
 let completando=false;
@@ -631,9 +642,10 @@ async function completar(){
    if(e.id===editing||!e.fecha)continue;
    const o={...e};let c=false;
    for(const [m,t] of Object.entries(MOMC)){
-    if(!o['h'+m]||has(o['w'+m]))continue;
+    if(!o['h'+m])continue;
+    const k=(esFuturo(o.fecha,o['h'+m])?'p':'w')+m;if(has(o[k]))continue;
     const la=num(t==='O'?o.latO:o.lat),lo=num(t==='O'?o.lonO:o.lon);if(!okGeo(la,lo))continue;
-    try{const v=await tempHora(la,lo,o.fecha,o['h'+m],t==='O'?o.altO:o.alt);if(v!=null){o['w'+m]=v;c=true}}catch(x){}
+    try{const v=await tempHora(la,lo,o.fecha,o['h'+m],t==='O'?o.altO:o.alt);if(v!=null){o[k]=v;c=true}}catch(x){}
    }
    const la=num(o.lat),lo=num(o.lon);
    if(okGeo(la,lo)&&!o.ciudad&&!o.sitio&&!o.prov&&!o.pais){
@@ -672,7 +684,8 @@ async function meteo(force){
  const base=dias>80?'https://archive-api.open-meteo.com/v1/archive':'https://api.open-meteo.com/v1/forecast';
  let u=`${base}?latitude=${a}&longitude=${b}${elev(F.alt.value)}&timezone=auto&start_date=${f}&end_date=${f}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum&hourly=temperature_2m,weather_code`;
  if(dias===0)u+='&current=temperature_2m,weather_code';
- const set=(k,v)=>{if(v==null||!isFinite(v))return;if(force||!F[k].value)F[k].value=dec(v)};
+ const futuro=f>hoy();
+ const set=(k,v)=>{if(futuro||v==null||!isFinite(v))return;if(force||!F[k].value)F[k].value=dec(v)};
  metMsg('Consultando el tiempo…');$('#met').disabled=true;
  try{
   const j=await (await fetch(u)).json();if(j.error)throw new Error(j.reason||'error');
@@ -681,7 +694,10 @@ async function meteo(force){
   let code;
   if(j.current){set('temp',j.current.temperature_2m);code=j.current.weather_code}
   else{const h=Math.min(23,parseInt((F.hLle.value||'18').slice(0,2))||18);set('temp',H.temperature_2m[h]);code=H.weather_code[h]??D.weather_code[0]}
-  const w=WMO(code);if(w&&(force||!wxGet())){const c=$('#wx').querySelector(`input[value="${w}"]`);if(c)c.checked=true}
+  const w=WMO(code);
+  if(futuro){const r=v=>v==null||!isFinite(v)?'–':dec(v);
+   metMsg('≈ Previsión para el '+fFecha(f)+': '+(w?w+', ':'')+'mín '+r(D.temperature_2m_min[0])+' °C, máx '+r(D.temperature_2m_max[0])+' °C, lluvia '+r(D.precipitation_sum[0])+' mm. No se guarda: los datos reales se rellenarán cuando pase el día.');return}
+  if(w&&(force||!wxGet())){const c=$('#wx').querySelector(`input[value="${w}"]`);if(c)c.checked=true}
   if(!F.alt.value&&isFinite(j.elevation))F.alt.value=Math.round(j.elevation);
   metMsg('Tiempo del '+fFecha(f)+(j.current?' (ahora)':'')+' según Open-Meteo. Puedes cambiarlo a mano.');
  }catch(e){metMsg(navigator.onLine?'No se pudo traer el tiempo ('+e.message+'). Rellénalo a mano.':'Sin conexión: rellena el tiempo a mano.')}
@@ -745,7 +761,7 @@ const reset=()=>{
  metMsg('Con la fecha y la ubicación del destino (Open-Meteo). Editable a mano.');
 };
 let abriendo=false;
-const abrir=e=>{sucio=false;abriendo=true;F.reset();autoOff();editing=e.id;estado=e.estado==='curso'?'curso':'cerrada';fill(e);geoOLive();if(estado==='curso'){prefill();live();tempsAuto()}cabecera();verForm(true);setTimeout(()=>{abriendo=false},50)};
+const abrir=e=>{const bb=LS.get('bit_borr',null);if(bb&&bb.id!==e.id)LS.del('bit_borr');sucio=false;abriendo=true;F.reset();autoOff();editing=e.id;estado=e.estado==='curso'?'curso':'cerrada';fill(e);geoOLive();if(estado==='curso'){prefill();live();tempsAuto()}cabecera();verForm(true);setTimeout(()=>{abriendo=false},50)};
 
 /* Borrador automático: lo escrito no se pierde aunque cierres la app */
 let tB,sucio=false;
@@ -840,7 +856,7 @@ const render=()=>{
   const d=num(e.kmFin)-num(e.kmIni),km=(d>0&&num(e.kmIni)>0)?d:0;
   const g=num(e.cPern)+num(e.cComb)+num(e.cPeaje)+num(e.cParking)+num(e.cOtros);
   const geo=entGeo(e);
-  const moms=MOM.filter(([k])=>e['h'+k]||has(e['t'+k])||has(e['w'+k])).map(([k,n])=>n+' '+(e['h'+k]||'')+(has(e['t'+k])?' '+dec(num(e['t'+k]))+'°':'')+(has(e['w'+k])?' (web '+dec(num(e['w'+k]))+'°)':'')).join(' · ');
+  const moms=MOM.filter(([k])=>e['h'+k]||has(e['t'+k])||has(e['w'+k])||has(e['p'+k])).map(([k,n])=>n+' '+(e['h'+k]||'')+(has(e['t'+k])?' '+dec(num(e['t'+k]))+'°':'')+(has(e['w'+k])?' (web '+dec(num(e['w'+k]))+'°)':'')+(has(e['p'+k])?' (≈prev '+dec(num(e['p'+k]))+'°)':'')).join(' · ');
   const t=[e.tiempo,has(e.temp)?dec(num(e.temp))+' °C':'',has(e.tMin)?'mín '+dec(num(e.tMin)):'',has(e.tMax)?'máx '+dec(num(e.tMax)):'',num(e.lluvia)?dec(num(e.lluvia))+' mm':''].filter(Boolean).join(' · ');
   const gv=GN.filter(n=>e['gc'+n]||has(e['gi'+n])).map(n=>(e['gc'+n]||'Gasto')+(has(e['gi'+n])?' '+eur(num(e['gi'+n])):'')).join(' · ')||(e.concOtros?e.concOtros+(has(e.cOtros)?' '+eur(num(e.cOtros)):''):'');
   const vis=VN.map(n=>e['vi'+n]).filter(Boolean).join(' · ');

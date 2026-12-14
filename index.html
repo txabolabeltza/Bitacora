@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Bitácora de la autocaravana
-  VERSION = "v20"
+  VERSION = "v21"
   v1  Versión dentro de Claude: formulario, diario, totales, CSV.
   v2  Coordenadas en latitud/longitud decimal, pegar coordenadas o enlaces de mapa.
   v3  App independiente (GitHub Pages): icono, sin conexión, GPS, Google Sheets, CSV, tiempo de Open-Meteo.
@@ -18,6 +18,10 @@
   v7  Sección Visitas (líneas de texto que se añaden solas, hasta 6). Quitado el botón Vaciar.
   v8  Dos temperaturas por momento: °C mío (a mano) y °C web (Open-Meteo ajustado a la altura, editable).
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
+  v21 Tiempo del día en dos líneas: real (Temp., Mín., Máx., Lluvia) y ≈ previsión atenuada debajo. En fecha
+      futura se guarda la previsión; cuando pasa el día se rellena lo real y la previsión se conserva.
+      Botón ± junto a los campos de temperatura (el teclado decimal del iPhone no tiene "-").
+      Requiere Codigo_v21.gs.
   v20 Tres temperaturas por momento: °C mío, °C web (registrado, cuando el momento ya pasó) y ≈ prev (previsión,
       si el momento aún no ha llegado; se conserva para comparar). "Traer tiempo" en fecha futura muestra la
       previsión como aviso sin guardarla. Al abrir otra etapa se descarta el borrador de la anterior.
@@ -115,6 +119,9 @@ textarea{min-height:64px;resize:vertical}
 .mom>span{font-size:13px;font-weight:700;color:var(--mute)}
 .mom input{margin:0}
 input.web{color:var(--mute);font-style:italic}
+#pm{position:absolute;z-index:50;width:34px;height:30px;padding:0;border-radius:8px;border:1px solid var(--acc,#f5b800);background:#f5b800;color:#111;font-weight:800;font-size:17px;line-height:1}
+.r4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.prevRow label,.prevTxt{opacity:.75}
 input.prev{color:var(--mute);opacity:.75;font-style:italic;border-style:dashed}
 .momh{font-size:11px;color:var(--mute);font-weight:600;margin-top:6px}
 .chk{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
@@ -274,12 +281,20 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
 
  <details class="sec" open><summary>Tiempo</summary>
   <div class="chk" id="wx"></div>
-  <div class="row">
+  <div class="row r4">
    <label>Temp. °C<input name="temp" inputmode="decimal" autocapitalize="off"></label>
    <label>Mín. °C<input name="tMin" inputmode="decimal" autocapitalize="off"></label>
    <label>Máx. °C<input name="tMax" inputmode="decimal" autocapitalize="off"></label>
    <label>Lluvia mm<input name="lluvia" inputmode="decimal"></label>
   </div>
+  <div class="row r4 prevRow">
+   <label>≈ prev<input class="prev" name="pTemp" inputmode="decimal" autocapitalize="off"></label>
+   <label>≈ mín<input class="prev" name="pMin" inputmode="decimal" autocapitalize="off"></label>
+   <label>≈ máx<input class="prev" name="pMax" inputmode="decimal" autocapitalize="off"></label>
+   <label>≈ lluvia<input class="prev" name="pLluvia" inputmode="decimal"></label>
+  </div>
+  <p class="calc prevTxt">≈ Estado previsto: <span id="pTxt">–</span></p>
+  <input name="pTiempo" hidden>
   <div class="acts"><button class="btn" type="button" id="met">Traer tiempo de internet</button></div>
   <p class="calc" id="metMsg">Con la fecha y la ubicación del destino (Open-Meteo). Editable a mano.</p>
  </details>
@@ -359,10 +374,11 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
 </div>
 </main>
 
+<button type="button" id="pm" hidden tabindex="-1">±</button>
 <script>
 {
-const VERSION="v20";
-const SCRIPT_MIN=20; /* versión mínima de Codigo_vNN.gs que necesita esta app */
+const VERSION="v21";
+const SCRIPT_MIN=21; /* versión mínima de Codigo_vNN.gs que necesita esta app */
 const $=s=>document.querySelector(s);
 const F=$('#f'),L=$('#L'),msg=$('#msg'),st=$('#st');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -388,13 +404,13 @@ const dec=v=>String(Math.round(v*10)/10).replace('.',',');
 const nid=()=>'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const WX=['Soleado','Poco nuboso','Nublado','Niebla','Lluvia','Nieve','Tormenta','Viento','Calor','Frío'];
 const MOM=[['Arr','Arriba'],['Sal','Salida'],['Lle','Llegada'],['Fin','Final']];
-const NUMK=['kmIni','kmFin','tArr','tSal','tLle','tFin','litros','cComb','aguaL','cPeaje','cParking','cOtros','gi1','gi2','gi3','gi4','temp','tMin','tMax','lluvia','val','cPern','lat','lon','alt','latO','lonO','altO','wArr','wSal','wLle','wFin','pArr','pSal','pLle','pFin'];
+const NUMK=['kmIni','kmFin','tArr','tSal','tLle','tFin','litros','cComb','aguaL','cPeaje','cParking','cOtros','gi1','gi2','gi3','gi4','temp','tMin','tMax','lluvia','val','cPern','lat','lon','alt','latO','lonO','altO','wArr','wSal','wLle','wFin','pArr','pSal','pLle','pFin','pTemp','pMin','pMax','pLluvia'];
 const COLS=[['id','ID'],['estado','Estado'],['fecha','Fecha'],['hArr','Hora arriba'],['tArr','°C mío arriba'],['hSal','Hora salida'],['tSal','°C mío salida'],
  ['origen','Origen'],['destino','Destino'],['kmIni','Km salida'],['kmFin','Km llegada'],['litros','Litros'],['cComb','Importe combustible'],['gasol','Gasolinera'],
  ['aguaL','Agua litros'],['grises','Grises'],['negras','Negras'],['cPeaje','Peajes'],['cParking','Parking'],['gc1','Gasto 1'],['gi1','Gasto 1 €'],['gc2','Gasto 2'],['gi2','Gasto 2 €'],['gc3','Gasto 3'],['gi3','Gasto 3 €'],['gc4','Gasto 4'],['gi4','Gasto 4 €'],['cOtros','Total gastos varios'],['notas','Notas'],
  ['tiempo','Tiempo'],['temp','Temperatura'],['tMin','Mínima'],['tMax','Máxima'],['lluvia','Lluvia mm'],['tipo','Pernocta'],['val','Estrellas'],['lugar','Lugar exacto'],
  ['cPern','Coste pernocta'],['lat','Latitud'],['lon','Longitud'],['alt','Altura m'],['sitio','Lugar'],['ciudad','Ciudad'],['prov','Provincia'],['pais','País'],
- ['hLle','Hora llegada'],['tLle','°C mío llegada'],['hFin','Hora final'],['tFin','°C mío final'],['latO','Latitud origen'],['lonO','Longitud origen'],['viaje','Viaje'],['vi1','Visita 1'],['vi2','Visita 2'],['vi3','Visita 3'],['vi4','Visita 4'],['vi5','Visita 5'],['vi6','Visita 6'],['wArr','°C web arriba'],['wSal','°C web salida'],['wLle','°C web llegada'],['wFin','°C web final'],['pArr','°C prev arriba'],['pSal','°C prev salida'],['pLle','°C prev llegada'],['pFin','°C prev final'],['altO','Altura origen']];
+ ['hLle','Hora llegada'],['tLle','°C mío llegada'],['hFin','Hora final'],['tFin','°C mío final'],['latO','Latitud origen'],['lonO','Longitud origen'],['viaje','Viaje'],['vi1','Visita 1'],['vi2','Visita 2'],['vi3','Visita 3'],['vi4','Visita 4'],['vi5','Visita 5'],['vi6','Visita 6'],['wArr','°C web arriba'],['wSal','°C web salida'],['wLle','°C web llegada'],['wFin','°C web final'],['pArr','°C prev arriba'],['pSal','°C prev salida'],['pLle','°C prev llegada'],['pFin','°C prev final'],['pTemp','≈ Temperatura prev'],['pMin','≈ Mínima prev'],['pMax','≈ Máxima prev'],['pLluvia','≈ Lluvia prev'],['pTiempo','≈ Tiempo prev'],['altO','Altura origen']];
 $('#ver').textContent='Versión '+VERSION;
 
 /* Almacenamiento local */
@@ -652,9 +668,18 @@ async function completar(){
     try{const P=await lugarDe(la,lo);for(const k of ['sitio','ciudad','prov','pais'])if(!o[k]&&P[k]){o[k]=P[k];c=true}if(!o.destino&&P.ciudad){o.destino=P.ciudad;c=true}}catch(x){}
     await espera(1100);
    }
+   const diasF=Math.round((new Date(hoy())-new Date(o.fecha))/864e5);
+   if(okGeo(la,lo)&&diasF<0&&diasF>=-15&&!has(o.pMin)&&!has(o.pMax)){
+    try{
+     const j=await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}${elev(o.alt)}&timezone=auto&start_date=${o.fecha}&end_date=${o.fecha}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum&hourly=temperature_2m`)).json();
+     const D=j.daily,H=j.hourly;if(D){const r1=v=>v==null?'':Math.round(v*10)/10,h=Math.min(23,parseInt(String(o.hLle||'18').slice(0,2))||18);
+      o.pMin=r1(D.temperature_2m_min[0]);o.pMax=r1(D.temperature_2m_max[0]);o.pLluvia=r1(D.precipitation_sum[0]);
+      if(H&&H.temperature_2m)o.pTemp=r1(H.temperature_2m[h]);if(!o.pTiempo)o.pTiempo=WMO(D.weather_code[0]);c=true}
+    }catch(x){}
+   }
    if(okGeo(la,lo)&&!has(o.tMin)&&!has(o.tMax)){
     try{
-     const dias=Math.round((new Date(hoy())-new Date(o.fecha))/864e5);
+     const dias=diasF;
      if(dias>=0){
       const base=dias>80?'https://archive-api.open-meteo.com/v1/archive':'https://api.open-meteo.com/v1/forecast';
       const j=await (await fetch(`${base}?latitude=${la}&longitude=${lo}${elev(o.alt)}&timezone=auto&start_date=${o.fecha}&end_date=${o.fecha}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum`)).json();
@@ -674,10 +699,19 @@ async function completar(){
 /* Tiempo del día (Open-Meteo) */
 const WMO=c=>c<=1?'Soleado':c===2?'Poco nuboso':c===3?'Nublado':(c===45||c===48)?'Niebla':(c>=71&&c<=77)||c===85||c===86?'Nieve':c>=95?'Tormenta':(c>=51&&c<=67)||(c>=80&&c<=82)?'Lluvia':'';
 const metMsg=t=>$('#metMsg').textContent=t;
+/* ± : cambia el signo del campo de temperatura activo */
+const PM=/^([twp](Arr|Sal|Lle|Fin)|temp|tMin|tMax|pTemp|pMin|pMax)$/;let pmIn=null;
+const pmPos=()=>{if(!pmIn)return;const r=pmIn.getBoundingClientRect(),b=$('#pm');b.style.left=(scrollX+r.right-34)+'px';b.style.top=(scrollY+r.top-33)+'px'};
+F.addEventListener('focusin',e=>{const t=e.target;if(t.tagName==='INPUT'&&PM.test(t.name||'')){pmIn=t;$('#pm').hidden=false;pmPos()}});
+F.addEventListener('focusout',()=>setTimeout(()=>{if(!F.contains(document.activeElement)||!PM.test(document.activeElement.name||'')){pmIn=null;$('#pm').hidden=true}},150));
+const pmTog=e=>{e.preventDefault();if(!pmIn)return;const v=pmIn.value.trim();pmIn.value=v.startsWith('-')?v.slice(1):'-'+v;pmIn.dispatchEvent(new Event('input',{bubbles:true}));pmIn.focus()};
+$('#pm').addEventListener('touchstart',pmTog,{passive:false});$('#pm').addEventListener('mousedown',pmTog);
+addEventListener('scroll',pmPos,{passive:true});addEventListener('resize',pmPos);if(window.visualViewport)visualViewport.addEventListener('resize',pmPos);
+const pintarPrev=()=>{$('#pTxt').textContent=F.pTiempo.value||'–'};
 async function meteo(force){
  const a=num(F.lat.value),b=num(F.lon.value);
  if(!okGeo(a,b)){if(force)metMsg('Primero pon la ubicación del destino.');return}
- if(!force&&['temp','tMin','tMax','lluvia'].every(k=>F[k].value))return;
+ if(!force&&(F.fecha.value>hoy()?['pTemp','pMin','pMax','pLluvia']:['temp','tMin','tMax','lluvia']).every(k=>F[k].value))return;
  const f=F.fecha.value||hoy();
  const dias=Math.round((new Date(hoy())-new Date(f))/864e5);
  if(dias<-15){metMsg('Solo hay previsión hasta 16 días vista.');return}
@@ -685,7 +719,9 @@ async function meteo(force){
  let u=`${base}?latitude=${a}&longitude=${b}${elev(F.alt.value)}&timezone=auto&start_date=${f}&end_date=${f}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum&hourly=temperature_2m,weather_code`;
  if(dias===0)u+='&current=temperature_2m,weather_code';
  const futuro=f>hoy();
- const set=(k,v)=>{if(futuro||v==null||!isFinite(v))return;if(force||!F[k].value)F[k].value=dec(v)};
+ /* en fecha futura los valores van a los campos ≈ (previsión); si no, a los reales */
+ const P={temp:'pTemp',tMin:'pMin',tMax:'pMax',lluvia:'pLluvia'};
+ const set=(k,v)=>{if(v==null||!isFinite(v))return;const c=futuro?P[k]:k;if(force||!F[c].value)F[c].value=dec(v)};
  metMsg('Consultando el tiempo…');$('#met').disabled=true;
  try{
   const j=await (await fetch(u)).json();if(j.error)throw new Error(j.reason||'error');
@@ -695,8 +731,8 @@ async function meteo(force){
   if(j.current){set('temp',j.current.temperature_2m);code=j.current.weather_code}
   else{const h=Math.min(23,parseInt((F.hLle.value||'18').slice(0,2))||18);set('temp',H.temperature_2m[h]);code=H.weather_code[h]??D.weather_code[0]}
   const w=WMO(code);
-  if(futuro){const r=v=>v==null||!isFinite(v)?'–':dec(v);
-   metMsg('≈ Previsión para el '+fFecha(f)+': '+(w?w+', ':'')+'mín '+r(D.temperature_2m_min[0])+' °C, máx '+r(D.temperature_2m_max[0])+' °C, lluvia '+r(D.precipitation_sum[0])+' mm. No se guarda: los datos reales se rellenarán cuando pase el día.');return}
+  if(futuro){if(w&&(force||!F.pTiempo.value))F.pTiempo.value=w;pintarPrev();
+   metMsg('≈ Previsión del '+fFecha(f)+' guardada en la línea atenuada. Cuando pase el día se rellenará la línea real.');return}
   if(w&&(force||!wxGet())){const c=$('#wx').querySelector(`input[value="${w}"]`);if(c)c.checked=true}
   if(!F.alt.value&&isFinite(j.elevation))F.alt.value=Math.round(j.elevation);
   metMsg('Tiempo del '+fFecha(f)+(j.current?' (ahora)':'')+' según Open-Meteo. Puedes cambiarlo a mano.');
@@ -737,7 +773,7 @@ const fill=e=>{
   el.value=v}
  const g=entGeo(e);if(g){F.lat.value=g[0];F.lon.value=g[1]}
  if(!GN.some(n=>e['gc'+n]||has(e['gi'+n]))&&(e.concOtros||has(e.cOtros))){F.gc1.value=e.concOtros||'';F.gi1.value=has(e.cOtros)?String(e.cOtros).replace('.',','):''}
- wxSet(e.tiempo);rating=num(e.val);paint();live();geoLive();
+ wxSet(e.tiempo);rating=num(e.val);paint();live();geoLive();pintarPrev();
 };
 const verForm=v=>{F.hidden=!v;$('#sinEtapa').hidden=v};
 const DIAS=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
@@ -757,7 +793,7 @@ const cabecera=()=>{
 /* Cierra el formulario (no borra nada guardado) */
 const reset=()=>{
  sucio=false;F.reset();autoOff();editing=null;estado='curso';rating=0;paint();wxSet('');
- live();geoLive();geoOLive();cabecera();LS.del('bit_borr');verForm(false);
+ live();geoLive();geoOLive();pintarPrev();cabecera();LS.del('bit_borr');verForm(false);
  metMsg('Con la fecha y la ubicación del destino (Open-Meteo). Editable a mano.');
 };
 let abriendo=false;
@@ -874,6 +910,7 @@ const render=()=>{
     ${g?`<span>Gasto <b>${eur(g)}</b></span>`:''}
    </div>
    ${t?`<div class="m"><span>${esc(t)}</span></div>`:''}
+   ${(e.pTiempo||has(e.pMin)||has(e.pMax))?`<div class="m" style="opacity:.75"><span>≈ prev: ${esc([e.pTiempo,has(e.pTemp)?dec(num(e.pTemp))+' °C':'',has(e.pMin)?'mín '+dec(num(e.pMin)):'',has(e.pMax)?'máx '+dec(num(e.pMax)):'',has(e.pLluvia)?dec(num(e.pLluvia))+' mm':''].filter(Boolean).join(' · '))}</span></div>`:''}
    ${serv?`<div class="m"><span>${esc(serv)}</span></div>`:''}
    ${vis?`<div class="m"><span>Visitas: ${esc(vis)}</span></div>`:''}
    ${gv?`<div class="m"><span>${esc(gv)}</span></div>`:''}

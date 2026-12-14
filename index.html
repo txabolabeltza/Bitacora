@@ -21,6 +21,7 @@
   v21 Tiempo del día en dos líneas: real (Temp., Mín., Máx., Lluvia) y ≈ previsión atenuada debajo. En fecha
       futura se guarda la previsión; cuando pasa el día se rellena lo real y la previsión se conserva.
       Botón ± junto a los campos de temperatura (el teclado decimal del iPhone no tiene "-").
+      Textos de ejemplo (placeholder) atenuados y en cursiva; Lat./Lon. con "ej." para no confundirlos con datos.
       Requiere Codigo_v21.gs.
   v20 Tres temperaturas por momento: °C mío, °C web (registrado, cuando el momento ya pasó) y ≈ prev (previsión,
       si el momento aún no ha llegado; se conserva para comparar). "Traer tiempo" en fecha futura muestra la
@@ -119,6 +120,7 @@ textarea{min-height:64px;resize:vertical}
 .mom>span{font-size:13px;font-weight:700;color:var(--mute)}
 .mom input{margin:0}
 input.web{color:var(--mute);font-style:italic}
+::placeholder{color:var(--mute);opacity:.55;font-style:italic;font-weight:400}
 #pm{position:absolute;z-index:50;width:34px;height:30px;padding:0;border-radius:8px;border:1px solid var(--acc,#f5b800);background:#f5b800;color:#111;font-weight:800;font-size:17px;line-height:1}
 .r4{grid-template-columns:repeat(4,minmax(0,1fr))}
 .prevRow label,.prevTxt{opacity:.75}
@@ -316,8 +318,8 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
   <div class="acts"><button class="btn pri" type="button" id="gps">Usar mi ubicación (GPS)</button></div>
   <label style="margin-top:4px">Pegar coordenadas o enlace de mapa<input id="pegar" placeholder="40.4078, -1.4419 · 40°24'28&quot;N 1°26'31&quot;W · enlace"></label>
   <div class="row">
-   <label>Latitud<input name="lat" placeholder="40.40780" autocapitalize="off"></label>
-   <label>Longitud<input name="lon" placeholder="-1.44190" autocapitalize="off"></label>
+   <label>Latitud<input name="lat" placeholder="ej. 40.4078" autocapitalize="off"></label>
+   <label>Longitud<input name="lon" placeholder="ej. -1.4419" autocapitalize="off"></label>
    <label>Altura m<input name="alt" inputmode="numeric"></label>
   </div>
   <p class="calc" id="geo">Oeste y Sur llevan signo menos.</p>

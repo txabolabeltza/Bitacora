@@ -20,8 +20,10 @@
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
   v21 Tiempo del día en dos líneas: real (Temp., Mín., Máx., Lluvia) y ≈ previsión atenuada debajo. En fecha
       futura se guarda la previsión; cuando pasa el día se rellena lo real y la previsión se conserva.
-      Botón ± junto a los campos de temperatura (el teclado decimal del iPhone no tiene "-").
+      Botón ± en los campos de temperatura real y web (no en previsión) (el teclado decimal del iPhone no tiene "-").
       Textos de ejemplo (placeholder) atenuados y en cursiva; Lat./Lon. con "ej." para no confundirlos con datos.
+      Viento fuerte: si las rachas máximas del día llegan a 50 km/h se marca "Viento" (real o previsto).
+      Sección Tiempo al final (tras la llegada); "Tiempo registrado"; botón "Traer tiempo de la llegada: <lugar>".
       Requiere Codigo_v21.gs.
   v20 Tres temperaturas por momento: °C mío, °C web (registrado, cuando el momento ya pasó) y ≈ prev (previsión,
       si el momento aún no ha llegado; se conserva para comparar). "Traer tiempo" en fecha futura muestra la
@@ -281,26 +283,6 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
   <label style="margin-top:4px">Notas e incidencias<textarea name="notas" placeholder="Qué vimos, averías, recomendaciones…"></textarea></label>
  </details>
 
- <details class="sec" open><summary>Tiempo</summary>
-  <div class="chk" id="wx"></div>
-  <div class="row r4">
-   <label>Temp. °C<input name="temp" inputmode="decimal" autocapitalize="off"></label>
-   <label>Mín. °C<input name="tMin" inputmode="decimal" autocapitalize="off"></label>
-   <label>Máx. °C<input name="tMax" inputmode="decimal" autocapitalize="off"></label>
-   <label>Lluvia mm<input name="lluvia" inputmode="decimal"></label>
-  </div>
-  <div class="row r4 prevRow">
-   <label>≈ prev<input class="prev" name="pTemp" inputmode="decimal" autocapitalize="off"></label>
-   <label>≈ mín<input class="prev" name="pMin" inputmode="decimal" autocapitalize="off"></label>
-   <label>≈ máx<input class="prev" name="pMax" inputmode="decimal" autocapitalize="off"></label>
-   <label>≈ lluvia<input class="prev" name="pLluvia" inputmode="decimal"></label>
-  </div>
-  <p class="calc prevTxt">≈ Estado previsto: <span id="pTxt">–</span></p>
-  <input name="pTiempo" hidden>
-  <div class="acts"><button class="btn" type="button" id="met">Traer tiempo de internet</button></div>
-  <p class="calc" id="metMsg">Con la fecha y la ubicación del destino (Open-Meteo). Editable a mano.</p>
- </details>
-
  <details class="sec" open><summary>Pernocta</summary>
   <div class="row">
    <label class="w2">Tipo<select name="tipo">
@@ -340,6 +322,27 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
   <div class="mom momh"><span></span><span>Hora</span><span>°C mío</span><span>°C web</span><span>≈ prev</span></div>
   <div class="mom"><span>Llegada</span><input class="hora" name="hLle" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tLle" inputmode="decimal" autocapitalize="off"><input class="web" name="wLle" inputmode="decimal" autocapitalize="off"><input class="prev" name="pLle" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
   <div class="mom"><span>Final</span><input class="hora" name="hFin" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tFin" inputmode="decimal" autocapitalize="off"><input class="web" name="wFin" inputmode="decimal" autocapitalize="off"><input class="prev" name="pFin" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
+ </details>
+
+ <details class="sec" open><summary>Tiempo</summary>
+  <p class="calc" style="margin:0 0 2px;font-weight:600">Tiempo registrado</p>
+  <div class="chk" id="wx"></div>
+  <div class="row r4">
+   <label>Temp. °C<input name="temp" inputmode="decimal" autocapitalize="off"></label>
+   <label>Mín. °C<input name="tMin" inputmode="decimal" autocapitalize="off"></label>
+   <label>Máx. °C<input name="tMax" inputmode="decimal" autocapitalize="off"></label>
+   <label>Lluvia mm<input name="lluvia" inputmode="decimal"></label>
+  </div>
+  <div class="row r4 prevRow">
+   <label>≈ prev<input class="prev" name="pTemp" inputmode="decimal" autocapitalize="off"></label>
+   <label>≈ mín<input class="prev" name="pMin" inputmode="decimal" autocapitalize="off"></label>
+   <label>≈ máx<input class="prev" name="pMax" inputmode="decimal" autocapitalize="off"></label>
+   <label>≈ lluvia<input class="prev" name="pLluvia" inputmode="decimal"></label>
+  </div>
+  <p class="calc prevTxt">≈ Estado previsto: <span id="pTxt">–</span></p>
+  <input name="pTiempo" hidden>
+  <div class="acts"><button class="btn" type="button" id="met">Traer tiempo de la llegada (falta la ubicación)</button></div>
+  <p class="calc" id="metMsg">Con la fecha y la ubicación del destino (Open-Meteo). Editable a mano.</p>
  </details>
 
  <div class="acts bar">
@@ -673,10 +676,10 @@ async function completar(){
    const diasF=Math.round((new Date(hoy())-new Date(o.fecha))/864e5);
    if(okGeo(la,lo)&&diasF<0&&diasF>=-15&&!has(o.pMin)&&!has(o.pMax)){
     try{
-     const j=await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}${elev(o.alt)}&timezone=auto&start_date=${o.fecha}&end_date=${o.fecha}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum&hourly=temperature_2m`)).json();
+     const j=await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}${elev(o.alt)}&timezone=auto&start_date=${o.fecha}&end_date=${o.fecha}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_gusts_10m_max&hourly=temperature_2m`)).json();
      const D=j.daily,H=j.hourly;if(D){const r1=v=>v==null?'':Math.round(v*10)/10,h=Math.min(23,parseInt(String(o.hLle||'18').slice(0,2))||18);
       o.pMin=r1(D.temperature_2m_min[0]);o.pMax=r1(D.temperature_2m_max[0]);o.pLluvia=r1(D.precipitation_sum[0]);
-      if(H&&H.temperature_2m)o.pTemp=r1(H.temperature_2m[h]);if(!o.pTiempo)o.pTiempo=WMO(D.weather_code[0]);c=true}
+      if(H&&H.temperature_2m)o.pTemp=r1(H.temperature_2m[h]);if(!o.pTiempo)o.pTiempo=conViento(WMO(D.weather_code[0]),D);c=true}
     }catch(x){}
    }
    if(okGeo(la,lo)&&!has(o.tMin)&&!has(o.tMax)){
@@ -684,10 +687,10 @@ async function completar(){
      const dias=diasF;
      if(dias>=0){
       const base=dias>80?'https://archive-api.open-meteo.com/v1/archive':'https://api.open-meteo.com/v1/forecast';
-      const j=await (await fetch(`${base}?latitude=${la}&longitude=${lo}${elev(o.alt)}&timezone=auto&start_date=${o.fecha}&end_date=${o.fecha}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum`)).json();
+      const j=await (await fetch(`${base}?latitude=${la}&longitude=${lo}${elev(o.alt)}&timezone=auto&start_date=${o.fecha}&end_date=${o.fecha}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_gusts_10m_max`)).json();
       const D=j.daily;if(D){const r1=v=>v==null?'':Math.round(v*10)/10;
        o.tMin=r1(D.temperature_2m_min[0]);o.tMax=r1(D.temperature_2m_max[0]);if(!has(o.lluvia))o.lluvia=r1(D.precipitation_sum[0]);
-       if(!o.tiempo)o.tiempo=WMO(D.weather_code[0]);if(!has(o.alt)&&isFinite(j.elevation))o.alt=Math.round(j.elevation);c=true}
+       if(!o.tiempo)o.tiempo=conViento(WMO(D.weather_code[0]),D);if(!has(o.alt)&&isFinite(j.elevation))o.alt=Math.round(j.elevation);c=true}
      }
     }catch(x){}
    }
@@ -700,9 +703,16 @@ async function completar(){
 
 /* Tiempo del día (Open-Meteo) */
 const WMO=c=>c<=1?'Soleado':c===2?'Poco nuboso':c===3?'Nublado':(c===45||c===48)?'Niebla':(c>=71&&c<=77)||c===85||c===86?'Nieve':c>=95?'Tormenta':(c>=51&&c<=67)||(c>=80&&c<=82)?'Lluvia':'';
+const RACHA=50;/* km/h: a partir de aquí se marca Viento */
+const ventoso=D=>{const g=D&&D.wind_gusts_10m_max?D.wind_gusts_10m_max[0]:null;return g!=null&&isFinite(g)&&g>=RACHA?Math.round(g):0};
+const conViento=(t,D)=>{const v=String(t||'').split(',').map(x=>x.trim()).filter(Boolean);if(ventoso(D)&&!v.includes('Viento'))v.push('Viento');return v.join(', ')};
+const metBtn=()=>{const n=F.destino.value.trim()||F.ciudad.value.trim()||F.sitio.value.trim();
+ $('#met').textContent=okGeo(num(F.lat.value),num(F.lon.value))?'Traer tiempo de la llegada'+(n?': '+n:''):'Traer tiempo de la llegada (falta la ubicación)'};
+['input','change'].forEach(ev=>F.addEventListener(ev,e=>{if(['lat','lon','destino','ciudad','sitio'].includes(e.target.name))metBtn()}));
+setInterval(metBtn,1500);
 const metMsg=t=>$('#metMsg').textContent=t;
 /* ± : cambia el signo del campo de temperatura activo */
-const PM=/^([twp](Arr|Sal|Lle|Fin)|temp|tMin|tMax|pTemp|pMin|pMax)$/;let pmIn=null;
+const PM=/^([tw](Arr|Sal|Lle|Fin)|temp|tMin|tMax)$/;let pmIn=null;
 const pmPos=()=>{if(!pmIn)return;const r=pmIn.getBoundingClientRect(),b=$('#pm');b.style.left=(scrollX+r.right-34)+'px';b.style.top=(scrollY+r.top-33)+'px'};
 F.addEventListener('focusin',e=>{const t=e.target;if(t.tagName==='INPUT'&&PM.test(t.name||'')){pmIn=t;$('#pm').hidden=false;pmPos()}});
 F.addEventListener('focusout',()=>setTimeout(()=>{if(!F.contains(document.activeElement)||!PM.test(document.activeElement.name||'')){pmIn=null;$('#pm').hidden=true}},150));
@@ -718,7 +728,7 @@ async function meteo(force){
  const dias=Math.round((new Date(hoy())-new Date(f))/864e5);
  if(dias<-15){metMsg('Solo hay previsión hasta 16 días vista.');return}
  const base=dias>80?'https://archive-api.open-meteo.com/v1/archive':'https://api.open-meteo.com/v1/forecast';
- let u=`${base}?latitude=${a}&longitude=${b}${elev(F.alt.value)}&timezone=auto&start_date=${f}&end_date=${f}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum&hourly=temperature_2m,weather_code`;
+ let u=`${base}?latitude=${a}&longitude=${b}${elev(F.alt.value)}&timezone=auto&start_date=${f}&end_date=${f}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_gusts_10m_max&hourly=temperature_2m,weather_code`;
  if(dias===0)u+='&current=temperature_2m,weather_code';
  const futuro=f>hoy();
  /* en fecha futura los valores van a los campos ≈ (previsión); si no, a los reales */
@@ -733,11 +743,12 @@ async function meteo(force){
   if(j.current){set('temp',j.current.temperature_2m);code=j.current.weather_code}
   else{const h=Math.min(23,parseInt((F.hLle.value||'18').slice(0,2))||18);set('temp',H.temperature_2m[h]);code=H.weather_code[h]??D.weather_code[0]}
   const w=WMO(code);
-  if(futuro){if(w&&(force||!F.pTiempo.value))F.pTiempo.value=w;pintarPrev();
-   metMsg('≈ Previsión del '+fFecha(f)+' guardada en la línea atenuada. Cuando pase el día se rellenará la línea real.');return}
-  if(w&&(force||!wxGet())){const c=$('#wx').querySelector(`input[value="${w}"]`);if(c)c.checked=true}
+  const rch=ventoso(D),vt=rch?' Rachas de hasta '+rch+' km/h.':'';
+  if(futuro){if(force||!F.pTiempo.value)F.pTiempo.value=conViento(w,D);pintarPrev();
+   metMsg('≈ Previsión del '+fFecha(f)+' guardada en la línea atenuada.'+vt+' Cuando pase el día se rellenará la línea real.');return}
+  if(force||!wxGet()){if(w){const c=$('#wx').querySelector(`input[value="${w}"]`);if(c)c.checked=true}if(rch){const c=$('#wx').querySelector('input[value="Viento"]');if(c)c.checked=true}}
   if(!F.alt.value&&isFinite(j.elevation))F.alt.value=Math.round(j.elevation);
-  metMsg('Tiempo del '+fFecha(f)+(j.current?' (ahora)':'')+' según Open-Meteo. Puedes cambiarlo a mano.');
+  metMsg('Tiempo del '+fFecha(f)+(j.current?' (ahora)':'')+' según Open-Meteo.'+vt+' Puedes cambiarlo a mano.');
  }catch(e){metMsg(navigator.onLine?'No se pudo traer el tiempo ('+e.message+'). Rellénalo a mano.':'Sin conexión: rellena el tiempo a mano.')}
  finally{$('#met').disabled=false;borrador()}
 }

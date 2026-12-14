@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Bitácora de la autocaravana
-  VERSION = "v18"
+  VERSION = "v19b"
   v1  Versión dentro de Claude: formulario, diario, totales, CSV.
   v2  Coordenadas en latitud/longitud decimal, pegar coordenadas o enlaces de mapa.
   v3  App independiente (GitHub Pages): icono, sin conexión, GPS, Google Sheets, CSV, tiempo de Open-Meteo.
@@ -18,6 +18,19 @@
   v7  Sección Visitas (líneas de texto que se añaden solas, hasta 6). Quitado el botón Vaciar.
   v8  Dos temperaturas por momento: °C mío (a mano) y °C web (Open-Meteo ajustado a la altura, editable).
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
+  v19b Fechas que lleguen de la hoja en otros formatos (261209, 09-12-2026, 9/12/2026…) se entienden.
+       Si la etapa abierta no tiene cambios sin guardar, el formulario se refresca con lo que llega de la hoja.
+       Sección "Etapa" (antes Ruta): Viaje (fijo) y Etapa nº (por orden de fecha en el viaje); debajo Fecha,
+       día de la semana y Km salida. Nº de etapa y día también en el diario.
+       Lugares y países en español y, si no hay, en inglés (siempre letras latinas).
+       Buscador del diario sin acentos ni letras locales: tromso→Tromsø, kas→Kaş, turquia→Turquía, cesme→Çeşme.
+       Requiere Codigo_v19b.gs (fecha en la hoja como 261209).
+  v19 Viajes: selector de viaje activo (o "Todos"), "+ Viaje" (solo nombre, sin repetir) y borrar viaje solo si
+      está vacío. "+ Nueva etapa" pide solo la fecha (única dentro del viaje). Cabecera y diario del viaje activo;
+      etapas sin viaje pasan a "Pruebas"; fechas repetidas antiguas marcadas con aviso.
+      °C web se recalcula al cambiar fecha, hora o coordenadas. Escribir el nombre en "Salida de"/"Llegada a"
+      busca sus coordenadas (si ya había coordenadas a menos de 15 km, se conservan). Buscar por fecha 14/12.
+      Requiere Codigo_v19.gs.
   v18 Campo Viaje (se copia de la etapa anterior y sugiere los ya usados). Requiere Codigo_v18.gs,
       que crea una pestaña por viaje en la hoja con los campos en vertical.
       Coordenadas de salida: de la última etapa anterior que las tenga; si no, botón GPS salida o a mano.
@@ -153,17 +166,47 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
 </header>
 
 <main class="wrap">
+<style>
+.vbar{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:12px}
+.vbar label{flex:1 1 200px}
+.vbar .btn{min-height:42px}
+.panel{margin-bottom:12px}
+.dup{color:var(--hot);font-weight:800}
+.eHead{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:15px;margin:2px 0 6px}
+.dia{min-height:40px;margin-top:2px;display:flex;align-items:center;font-weight:700;text-transform:capitalize}
+#sinEtapa{padding:14px}
+</style>
+<section class="vbar">
+ <label>Viaje<select id="vSel"></select></label>
+ <button class="btn" id="vNuevo" type="button">+ Viaje</button>
+ <button class="btn" id="vBorrar" type="button" hidden>Borrar viaje (vacío)</button>
+ <button class="btn pri" id="eNueva" type="button">+ Nueva etapa</button>
+</section>
+<div class="box panel" id="vPanel" hidden>
+ <label>Nombre del nuevo viaje<input id="vNom" maxlength="60" placeholder="Ej. Pirineo 2027" autocomplete="off"></label>
+ <div class="acts"><button class="btn pri" id="vCrear" type="button">Crear viaje</button><button class="btn" id="vCanc" type="button">Cancelar</button></div>
+ <p class="small" id="vMsg"></p>
+</div>
+<div class="box panel" id="ePanel" hidden>
+ <label>Fecha de la nueva etapa<input type="date" id="eFecha"></label>
+ <div class="acts"><button class="btn pri" id="eCrear" type="button">Crear etapa</button><button class="btn" id="eCanc" type="button">Cancelar</button></div>
+ <p class="small" id="eMsg"></p>
+</div>
 <div class="grid">
+<div>
+<p class="empty box" id="sinEtapa" hidden>No hay ninguna etapa abierta. Pulsa <b>+ Nueva etapa</b> o abre una del diario.</p>
 <form id="f" autocomplete="off">
  <div class="top"><h2 id="fT">Nueva etapa</h2><span class="badge" id="bdg" hidden>En curso</span></div>
+ <input name="viaje" hidden>
 
- <details class="sec" open><summary>Ruta</summary>
-  <div class="row">
+ <details class="sec" open><summary>Etapa</summary>
+  <div class="eHead"><span>Viaje: <b id="fViaje">–</b></span><span>Etapa nº <b id="fNum">–</b></span></div>
+  <div class="row" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr)">
    <label>Fecha<input type="date" name="fecha" required></label>
+   <div><label>Día</label><div class="dia" id="fDia">–</div></div>
    <label>Km salida<input name="kmIni" inputmode="numeric"></label>
   </div>
   <div class="row r1">
-   <label>Viaje<input name="viaje" list="viajes" placeholder="Ej. Pirineo 2027" autocomplete="off"></label>
    <label>Salida de<input name="origen" placeholder="De la etapa anterior"></label>
   </div>
   <div class="row r3">
@@ -172,7 +215,6 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
    <div style="align-self:end"><button class="btn" type="button" id="gpsO" style="width:100%">GPS salida</button></div>
   </div>
   <p class="calc" id="geoO"></p>
-  <datalist id="viajes"></datalist>
   <div class="mom momh"><span></span><span>Hora</span><span>°C mío</span><span>°C web</span></div>
   <div class="mom"><span>Arriba</span><input class="hora" name="hArr" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tArr" inputmode="decimal" autocapitalize="off"><input class="web" name="wArr" inputmode="decimal" autocapitalize="off"></div>
   <div class="mom"><span>Salida</span><input class="hora" name="hSal" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tSal" inputmode="decimal" autocapitalize="off"><input class="web" name="wSal" inputmode="decimal" autocapitalize="off"></div>
@@ -284,6 +326,7 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
  </div>
  <p id="msg" role="status"></p>
 </form>
+</div>
 
 <section class="list">
  <h2>Diario de etapas</h2>
@@ -313,8 +356,8 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
 
 <script>
 {
-const VERSION="v18";
-const SCRIPT_MIN=18; /* versión mínima de Codigo_vNN.gs que necesita esta app */
+const VERSION="v19b";
+const SCRIPT_MIN=19; /* versión mínima de Codigo_vNN.gs que necesita esta app */
 const $=s=>document.querySelector(s);
 const F=$('#f'),L=$('#L'),msg=$('#msg'),st=$('#st');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -324,6 +367,18 @@ const eur=n=>n.toLocaleString('es-ES',{minimumFractionDigits:n%1?2:0,maximumFrac
 const hoy=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const ahoraHM=()=>{const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
 const fFecha=s=>s?String(s).split('-').reverse().join('/'):'';
+/* Texto "plano" para buscar: sin acentos ni letras locales (ø→o, ç→c, ş→s, ı→i, ß→ss…) y en minúsculas */
+const LETRAS={'ø':'o','Ø':'o','æ':'ae','Æ':'ae','œ':'oe','Œ':'oe','ß':'ss','ı':'i','ł':'l','Ł':'l','đ':'d','Đ':'d','þ':'th','Þ':'th','ð':'d','Ð':'d'};
+const plano=t=>String(t??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[øØæÆœŒßıłŁđĐþÞðÐ]/g,c=>LETRAS[c]).toLowerCase();
+/* Acepta 261209, 20261209, 2026-12-09, 09-12-2026, 9/12/2026, 9/12/26 y devuelve 2026-12-09 (si no, lo deja igual) */
+const fechaISO=v=>{const s=String(v??'').trim();if(!s)return '';let m,y,mo,d;
+ if((m=s.match(/^(\d{2})(\d{2})(\d{2})$/))){y=2000+ +m[1];mo=+m[2];d=+m[3]}
+ else if((m=s.match(/^(\d{4})(\d{2})(\d{2})$/))){y=+m[1];mo=+m[2];d=+m[3]}
+ else if((m=s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/))){y=+m[1];mo=+m[2];d=+m[3]}
+ else if((m=s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2}|\d{4})$/))){y=m[3].length===2?2000+ +m[3]:+m[3];mo=+m[2];d=+m[1]}
+ else return s;
+ const x=new Date(y,mo-1,d);if(x.getFullYear()!==y||x.getMonth()!==mo-1||x.getDate()!==d)return s;
+ return y+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0')};
 const dec=v=>String(Math.round(v*10)/10).replace('.',',');
 const nid=()=>'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const WX=['Soleado','Poco nuboso','Nublado','Niebla','Lluvia','Nieve','Tormenta','Viento','Calor','Frío'];
@@ -345,6 +400,7 @@ let cola=LS.get('bit_cola',[]);
 const saveLocal=()=>{LS.set('bit_items',[...items.values()]);LS.set('bit_cola',cola)};
 let editing=null,estado='curso',rating=0;
 let sincIds=new Set(LS.get('bit_sinc',[]));
+let viajes=LS.get('bit_viajes',[]),activo=LS.get('bit_activo','');
 
 /* Estado del tiempo (selección múltiple) */
 $('#wx').innerHTML=WX.map(w=>`<label><input type="checkbox" value="${w}">${w}</label>`).join('');
@@ -402,7 +458,7 @@ const gpsErr=err=>err&&err.code===1?'Permiso de ubicación denegado. En el iPhon
 
 /* Nominatim: lugar, ciudad, provincia, país */
 async function lugarDe(a,b){
- const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${a}&lon=${b}&zoom=18&addressdetails=1&accept-language=es`);
+ const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${a}&lon=${b}&zoom=18&addressdetails=1&accept-language=es,en`);
  const j=await r.json();if(j.error)throw new Error('sinlugar');const A=j.address||{};
  return {sitio:j.name||A.road||A.pedestrian||A.neighbourhood||A.suburb||A.hamlet||'',ciudad:A.city||A.town||A.village||A.municipality||A.hamlet||'',
   prov:A.province||A.state_district||A.county||A.state||'',pais:A.country||''};
@@ -440,14 +496,14 @@ $('#gps').addEventListener('click',async()=>{
   F.lat.value=a;F.lon.value=o;
   if(p.coords.altitude!=null)F.alt.value=Math.round(p.coords.altitude);
   geoLive();$('#geo').insertAdjacentText('beforeend',' · ±'+Math.round(p.coords.accuracy)+' m');
-  await nominatim(a,o);meteo(false);tempsAuto();
+  await nominatim(a,o);meteo(false);tempsAuto(['Lle','Fin']);
  }catch(err){$('#geo').textContent=gpsErr(err)}
  finally{b.disabled=false}
 });
 $('#nomi').addEventListener('click',()=>{if(geoLive()){const a=num(F.lat.value),b=num(F.lon.value);nominatim(a,b,true);altura(a,b)}});
 $('#pegar').addEventListener('input',e=>{
  const g=parseGeo(e.target.value);
- if(g&&okGeo(g[0],g[1])){F.lat.value=g[0].toFixed(5);F.lon.value=g[1].toFixed(5);e.target.value='';geoLive();nominatim(F.lat.value,F.lon.value);meteo(false);tempsAuto()}
+ if(g&&okGeo(g[0],g[1])){F.lat.value=g[0].toFixed(5);F.lon.value=g[1].toFixed(5);e.target.value='';geoLive();nominatim(F.lat.value,F.lon.value);meteo(false);tempsAuto(['Lle','Fin'])}
  else if(e.target.value.trim())$('#geo').textContent='No reconozco ese formato. Escribe latitud y longitud a mano.';
 });
 
@@ -480,6 +536,37 @@ async function tempHora(a,b,f,h,al){
  const [hh,mm]=h.split(':').map(Number);const x=T[hh],y=T[Math.min(23,hh+1)];
  if(x==null)return null;return Math.round((y==null?x:x+(y-x)*(mm||0)/60)*10)/10;
 }
+/* Buscar coordenadas por nombre (Salida de / Llegada a). Si ya hay coordenadas a menos de 15 km, se conservan */
+const distKm=(a,b,c,d)=>{const R=6371,r=x=>x*Math.PI/180,dl=r(c-a),dn=r(d-b);const h=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
+async function buscarNombre(nombre){
+ const r=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(nombre)}&limit=1&addressdetails=1&accept-language=es,en`);
+ const j=await r.json();if(!Array.isArray(j)||!j.length)return null;
+ const x=j[0],A=x.address||{};
+ return {lat:+x.lat,lon:+x.lon,nombre:x.display_name||nombre,ciudad:A.city||A.town||A.village||A.municipality||A.hamlet||x.name||'',
+  prov:A.province||A.state_district||A.county||A.state||'',pais:A.country||''};
+}
+async function nombreCambiado(salida){
+ const campo=salida?F.origen:F.destino,nom=campo.value.trim();if(!nom)return;
+ const out=salida?$('#geoO'):$('#geo');
+ const fLat=salida?F.latO:F.lat,fLon=salida?F.lonO:F.lon;
+ out.textContent='Buscando «'+nom+'»…';
+ let P;try{P=await buscarNombre(nom)}catch(e){out.textContent='Sin conexión: no se pudo buscar «'+nom+'». Pon las coordenadas a mano o con el GPS.';return}
+ if(campo.value.trim()!==nom)return;
+ if(!P){out.textContent='No encuentro «'+nom+'». Revisa el nombre o pon las coordenadas a mano.';return}
+ const a0=num(fLat.value),b0=num(fLon.value);
+ if(okGeo(a0,b0)&&fLat.value&&fLon.value&&distKm(a0,b0,P.lat,P.lon)<15){
+  if(salida)geoOLive();else geoLive();
+  out.insertAdjacentText('beforeend',' · «'+nom+'» está a menos de 15 km: se conservan las coordenadas.');return}
+ fLat.value=P.lat.toFixed(5);fLon.value=P.lon.toFixed(5);
+ if(salida){F.altO.value='';ultCoordO='';await alCambiarCoordO(false)}
+ else{F.alt.value='';F.sitio.value='';F.ciudad.value=P.ciudad;F.prov.value=P.prov;F.pais.value=P.pais;ultCoord=num(F.lat.value).toFixed(4)+','+num(F.lon.value).toFixed(4);
+  geoLive();altura(P.lat,P.lon);meteo(true);tempsAuto(['Lle','Fin'])}
+ out.insertAdjacentText('beforeend',' · Encontrado: '+P.nombre+'. Comprueba en el mapa que es el sitio correcto.');
+ borrador();
+}
+F.origen.addEventListener('change',()=>nombreCambiado(true));
+F.destino.addEventListener('change',()=>nombreCambiado(false));
+
 /* Coordenadas de salida: GPS por la mañana o escritas a mano */
 const geoOLive=()=>{
  const la=F.latO.value.trim(),lo=F.lonO.value.trim(),out=$('#geoO');
@@ -498,7 +585,7 @@ async function alCambiarCoordO(forzar){
  if(!forzar)F.altO.value='';
  if(!F.altO.value){try{const j=await (await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${a}&longitude=${b}`)).json();if(j.elevation&&isFinite(j.elevation[0]))F.altO.value=Math.round(j.elevation[0])}catch(e){}}
  if(!F.origen.value){try{const P=await lugarDe(a,b);if(P.ciudad&&!F.origen.value)F.origen.value=P.ciudad}catch(e){}}
- tempsAuto();borrador();
+ tempsAuto(['Arr','Sal']);borrador();
 }
 F.latO.addEventListener('input',geoOLive);F.lonO.addEventListener('input',geoOLive);
 F.latO.addEventListener('change',()=>alCambiarCoordO(false));F.lonO.addEventListener('change',()=>alCambiarCoordO(false));
@@ -513,20 +600,25 @@ $('#gpsO').addEventListener('click',async()=>{
  finally{bt.disabled=false}
 });
 const coordsDe=t=>{const a=num(t==='O'?F.latO.value:F.lat.value),b=num(t==='O'?F.lonO.value:F.lon.value);return okGeo(a,b)?[a,b,(t==='O'?F.altO:F.alt).value]:null};
-async function tempsAuto(){
+/* forzar: momentos que hay que recalcular aunque ya tengan valor (cambió su fecha, hora o coordenadas) */
+async function tempsAuto(forzar=[]){
  const f=F.fecha.value;if(!f)return;
  let sinOrigen=false;
  for(const [m,t] of Object.entries(MOMC)){
   const h=F['h'+m].value,wi=F['w'+m];
-  if(!normHora(h)||(wi.value&&wi.dataset.auto!=='1'))continue;
+  if(!normHora(h)||(wi.value&&wi.dataset.auto!=='1'&&!forzar.includes(m)))continue;
   const c=coordsDe(t);if(!c){if(t==='O')sinOrigen=true;continue}
   try{const v=await tempHora(c[0],c[1],f,h,c[2]);if(v!=null){wi.value=dec(v);wi.dataset.auto='1'}}catch(e){}
  }
  $('#tO').textContent=sinOrigen?'°C web de Arriba/Salida: faltan las coordenadas de salida (pulsa GPS salida o escríbelas).':'°C web: Open-Meteo a esa hora y altura. Se rellena solo y se puede cambiar.';
- borrador();
+ borrador(forzar.length>0&&!abriendo);
 }
 const autoOff=()=>['wArr','wSal','wLle','wFin'].forEach(k=>delete F[k].dataset.auto);
-F.addEventListener('change',e=>{const n=e.target.name||'';if(/^h(Arr|Sal|Lle|Fin)$/.test(n)||['fecha','lat','lon','alt'].includes(n))tempsAuto()});
+F.addEventListener('change',e=>{const n=e.target.name||'';
+ if(/^h(Arr|Sal|Lle|Fin)$/.test(n))tempsAuto([n.slice(1)]);
+ else if(n==='fecha')tempsAuto(['Arr','Sal','Lle','Fin']);
+ else if(['lat','lon','alt'].includes(n))tempsAuto(['Lle','Fin']);
+ else if(n==='altO')tempsAuto(['Arr','Sal'])});
 F.addEventListener('input',e=>{const n=e.target.name||'';if(/^w(Arr|Sal|Lle|Fin)$/.test(n))delete e.target.dataset.auto});
 
 /* Al volver la conexión: completar campos web vacíos de etapas guardadas (nunca toca lo escrito a mano) */
@@ -600,14 +692,13 @@ $('#met').addEventListener('click',()=>meteo(true));
 /* Formulario */
 const ordenar=(a,b)=>(String(a.fecha)+(a.hSal||a.hArr||'')).localeCompare(String(b.fecha)+(b.hSal||b.hArr||''));
 const ultima=excl=>[...items.values()].filter(e=>e.id!==excl).sort(ordenar).pop()||null;
-const enCurso=()=>[...items.values()].filter(e=>e.estado==='curso').sort(ordenar).pop()||null;
+const enCurso=()=>[...items.values()].filter(e=>e.estado==='curso'&&enViaje(e)).sort(ordenar).pop()||null;
 /* Etapas anteriores a la que se está rellenando (por fecha), de la más antigua a la más reciente */
-const previas=()=>{const f=F.fecha.value||hoy();return [...items.values()].filter(e=>e.id!==editing&&String(e.fecha||'')<=f).sort(ordenar)};
-const prefill=()=>{const pv=previas(),u=pv[pv.length-1];
- const conKm=pv.filter(e=>has(e.kmFin)&&num(e.kmFin)>0).pop();
+/* Etapas anteriores: km de cualquier viaje (mismo vehículo); salida y coordenadas del mismo viaje */
+const previas=()=>{const f=F.fecha.value||hoy();return [...items.values()].filter(e=>e.id!==editing&&String(e.fecha||'')<=f).sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha))||String(a.guardado||'').localeCompare(String(b.guardado||'')))};
+const prefill=()=>{const todas=previas(),pv=todas.filter(e=>e.viaje===F.viaje.value),u=pv[pv.length-1];
+ const conKm=todas.filter(e=>has(e.kmFin)&&num(e.kmFin)>0).pop();
  if(!F.kmIni.value&&conKm)F.kmIni.value=conKm.kmFin;
- const conViaje=pv.filter(e=>e.viaje).pop();
- if(!F.viaje.value&&conViaje)F.viaje.value=conViaje.viaje;
  const conDest=pv.filter(e=>e.destino||e.ciudad).pop();
  if(!F.origen.value&&conDest)F.origen.value=conDest.destino||conDest.ciudad;
  if(!u)return;
@@ -625,49 +716,126 @@ const read=()=>{
 const fill=e=>{
  for(const el of F.elements){if(!el.name)continue;
   if(el.type==='checkbox'){el.checked=!!e[el.name];continue}
-  let v=e[el.name];v=v==null?'':(typeof v==='number'&&!['kmIni','kmFin','alt'].includes(el.name)?String(v).replace('.',','):v);
+  let v=e[el.name];v=v==null?'':(typeof v==='number'&&!['kmIni','kmFin','alt','altO','lat','lon','latO','lonO'].includes(el.name)?String(v).replace('.',','):v);
   if(el.tagName==='SELECT'&&v&&![...el.options].some(o=>o.value===v))el.add(new Option(v));
   el.value=v}
  const g=entGeo(e);if(g){F.lat.value=g[0];F.lon.value=g[1]}
  if(!GN.some(n=>e['gc'+n]||has(e['gi'+n]))&&(e.concOtros||has(e.cOtros))){F.gc1.value=e.concOtros||'';F.gi1.value=has(e.cOtros)?String(e.cOtros).replace('.',','):''}
  wxSet(e.tiempo);rating=num(e.val);paint();live();geoLive();
 };
+const verForm=v=>{F.hidden=!v;$('#sinEtapa').hidden=v};
+const DIAS=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+const diaSemana=f=>{const m=String(f||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?DIAS[new Date(+m[1],+m[2]-1,+m[3]).getDay()]:''};
+/* Nº de etapa: posición por fecha dentro de su viaje (la etapa abierta cuenta con la fecha que tenga en el formulario) */
+const numEtapa=(viaje,fecha,id)=>{if(!viaje||!fecha)return '';
+ const fs=[...items.values()].filter(e=>e.viaje===viaje&&e.id!==id&&e.fecha).map(e=>e.fecha);fs.push(fecha);fs.sort();return fs.indexOf(fecha)+1};
+const pintarEtapa=()=>{const f=F.fecha.value;$('#fDia').textContent=diaSemana(f)||'–';$('#fViaje').textContent=F.viaje.value||'–';$('#fNum').textContent=numEtapa(F.viaje.value,f,editing)||'–'};
+F.fecha.addEventListener('input',pintarEtapa);F.fecha.addEventListener('change',pintarEtapa);
 const cabecera=()=>{
  const nueva=!editing;
+ pintarEtapa();
  $('#fT').textContent=nueva?'Nueva etapa':(estado==='curso'?'Etapa en curso':'Editando etapa');
  $('#bdg').hidden=estado!=='curso'||nueva;
  $('#close').textContent=estado==='curso'?'Cerrar etapa':'Terminar edición';
 };
+/* Cierra el formulario (no borra nada guardado) */
 const reset=()=>{
- F.reset();autoOff();editing=null;estado='curso';rating=0;paint();wxSet('');
- F.fecha.value=hoy();prefill();live();geoLive();geoOLive();cabecera();LS.del('bit_borr');
+ sucio=false;F.reset();autoOff();editing=null;estado='curso';rating=0;paint();wxSet('');
+ live();geoLive();geoOLive();cabecera();LS.del('bit_borr');verForm(false);
  metMsg('Con la fecha y la ubicación del destino (Open-Meteo). Editable a mano.');
 };
-const abrir=e=>{F.reset();autoOff();editing=e.id;estado=e.estado==='curso'?'curso':'cerrada';fill(e);geoOLive();if(estado==='curso'){prefill();live();tempsAuto()}cabecera()};
+let abriendo=false;
+const abrir=e=>{sucio=false;abriendo=true;F.reset();autoOff();editing=e.id;estado=e.estado==='curso'?'curso':'cerrada';fill(e);geoOLive();if(estado==='curso'){prefill();live();tempsAuto()}cabecera();verForm(true);setTimeout(()=>{abriendo=false},50)};
 
 /* Borrador automático: lo escrito no se pierde aunque cierres la app */
-let tB;
-function borrador(){clearTimeout(tB);tB=setTimeout(()=>LS.set('bit_borr',{id:editing,estado,o:read()}),400)}
-F.addEventListener('input',()=>{live();borrador()});
+let tB,sucio=false;
+function borrador(marcar=true){if(marcar)sucio=true;clearTimeout(tB);tB=setTimeout(()=>LS.set('bit_borr',{id:editing,estado,o:read()}),400)}
+F.addEventListener('input',()=>{sucio=true;live();borrador()});
 F.addEventListener('change',borrador);
+
+/* ---------- Viajes ---------- */
+const enViaje=e=>activo==='*'||e.viaje===activo;
+const listaViajes=()=>{
+ const set=new Set(viajes);for(const e of items.values())if(e.viaje)set.add(e.viaje);
+ const ult=v=>[...items.values()].filter(e=>e.viaje===v).reduce((m,e)=>String(e.fecha||'')>m?String(e.fecha):m,'');
+ return [...set].sort((a,b)=>(ult(b)||'9999').localeCompare(ult(a)||'9999')||a.localeCompare(b));
+};
+const guardarViajes=()=>{viajes=listaViajes();LS.set('bit_viajes',viajes);LS.set('bit_activo',activo)};
+const pintarViajes=()=>{
+ const lv=listaViajes();
+ if(activo!=='*'&&!lv.includes(activo))activo=lv[0]||'*';
+ $('#vSel').innerHTML=`<option value="*">Todos los viajes</option>`+lv.map(v=>`<option value="${esc(v)}">${esc(v)} (${[...items.values()].filter(e=>e.viaje===v).length})</option>`).join('');
+ $('#vSel').value=activo;
+ $('#vBorrar').hidden=activo==='*'||[...items.values()].some(e=>e.viaje===activo);
+};
+const migrar=()=>{let n=0;for(const e of items.values())if(!e.viaje){e.viaje='Pruebas';e.guardado=new Date().toISOString();encolar({action:'set',entry:e});n++}
+ if(n){if(!viajes.includes('Pruebas')){viajes.push('Pruebas');encolar({action:'viaje_add',nombre:'Pruebas'})}saveLocal();guardarViajes()}};
+$('#vSel').addEventListener('change',e=>{
+ activo=e.target.value;guardarViajes();render();
+ if(!editing){const c=enCurso();if(c)abrir(c)}
+});
+$('#vNuevo').addEventListener('click',()=>{$('#vPanel').hidden=false;$('#ePanel').hidden=true;$('#vMsg').textContent='';$('#vNom').value='';$('#vNom').focus()});
+$('#vCanc').addEventListener('click',()=>{$('#vPanel').hidden=true});
+$('#vCrear').addEventListener('click',()=>{
+ const n=$('#vNom').value.trim().replace(/\s+/g,' ');
+ if(!n){$('#vMsg').textContent='Escribe un nombre.';return}
+ if(/^todos( los viajes)?$/i.test(n)||n==='*'){$('#vMsg').textContent='Ese nombre está reservado.';return}
+ if(listaViajes().some(v=>v.toLowerCase()===n.toLowerCase())){$('#vMsg').textContent='Ya existe un viaje llamado «'+n+'».';return}
+ viajes.push(n);activo=n;guardarViajes();encolar({action:'viaje_add',nombre:n});
+ $('#vPanel').hidden=true;msg.textContent='';
+ if(editing){guardarBorr();reset()}
+ render();
+ $('#sinEtapa').hidden=false;$('#sinEtapa').innerHTML='Viaje «'+esc(n)+'» creado. Pulsa <b>+ Nueva etapa</b> para empezar.';
+ sync();
+});
+$('#vBorrar').addEventListener('click',()=>{
+ const b=$('#vBorrar');
+ if([...items.values()].some(e=>e.viaje===activo))return;
+ if(!b.classList.contains('sure')){b.classList.add('sure','del');b.textContent='¿Seguro? Pulsa otra vez';setTimeout(()=>{b.classList.remove('sure','del');b.textContent='Borrar viaje (vacío)'},4000);return}
+ const v=activo;viajes=viajes.filter(x=>x!==v);activo='*';guardarViajes();encolar({action:'viaje_del',nombre:v});
+ b.classList.remove('sure','del');b.textContent='Borrar viaje (vacío)';render();sync();
+});
+const etapaDe=(viaje,fecha,excl)=>[...items.values()].find(e=>e.viaje===viaje&&e.fecha===fecha&&e.id!==excl);
+const sumaDia=(f,n)=>{const [y,m,d]=f.split('-').map(Number);const x=new Date(y,m-1,d+n);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
+$('#eNueva').addEventListener('click',()=>{
+ $('#vPanel').hidden=true;
+ if(activo==='*'||!activo){$('#ePanel').hidden=true;if(!editing){$('#sinEtapa').hidden=false;$('#sinEtapa').innerHTML='Primero elige un viaje arriba (o crea uno con <b>+ Viaje</b>).'}else msg.textContent='Primero elige un viaje arriba (o crea uno con + Viaje).';return}
+ let f=hoy();if(etapaDe(activo,f)){const ult=[...items.values()].filter(e=>e.viaje===activo&&e.fecha).map(e=>e.fecha).sort().pop();f=sumaDia(ult,1)}
+ $('#eFecha').value=f;$('#eMsg').textContent='Viaje: '+activo;$('#ePanel').hidden=false;
+});
+$('#eCanc').addEventListener('click',()=>{$('#ePanel').hidden=true});
+$('#eMsg').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;const e=items.get(b.dataset.id);if(e){$('#ePanel').hidden=true;if(editing!==e.id)guardarBorr();abrir(e)}});
+$('#eCrear').addEventListener('click',()=>{
+ const f=$('#eFecha').value;
+ if(!f){$('#eMsg').textContent='La fecha es obligatoria.';return}
+ const ya=etapaDe(activo,f);
+ if(ya){$('#eMsg').innerHTML='Ya existe la etapa del '+esc(fFecha(f))+' en este viaje. <button class="btn" type="button" data-id="'+esc(ya.id)+'">Abrirla</button>';return}
+ if(editing)guardarBorr();
+ F.reset();autoOff();editing=null;estado='curso';rating=0;paint();wxSet('');
+ F.viaje.value=activo;F.fecha.value=f;prefill();live();geoLive();geoOLive();
+ $('#ePanel').hidden=true;verForm(true);
+ guardar(false);msg.textContent='Etapa del '+fFecha(f)+' creada. Ve rellenando y pulsa Guardar.';
+ F.scrollIntoView({behavior:'smooth'});abriendo=true;tempsAuto(['Arr','Sal','Lle','Fin']).finally(()=>{abriendo=false});
+});
+const guardarBorr=()=>{if(editing&&LS.get('bit_borr',null))guardar(false)};
 
 /* Resumen y lista */
 const stats=()=>{
- let km=0,lit=0,g=0,n=0;
- for(const e of items.values()){
+ let km=0,lit=0,g=0,n=0,c=0;
+ for(const e of items.values()){if(!enViaje(e))continue;c++;
   const d=num(e.kmFin)-num(e.kmIni);km+=(d>0&&num(e.kmIni)>0)?d:0;
   if(e.tipo)n++;g+=num(e.cPern)+num(e.cComb)+num(e.cPeaje)+num(e.cParking)+num(e.cOtros);lit+=num(e.litros);
  }
  const ent=v=>Math.round(v).toLocaleString('es-ES');
- $('#sE').textContent=ent(items.size);$('#sK').textContent=ent(km);$('#sN').textContent=ent(n);
+ $('#sE').textContent=ent(c);$('#sK').textContent=ent(km);$('#sN').textContent=ent(n);
  $('#sC').textContent=(lit>0&&km>0)?(lit/km*100).toFixed(1).replace('.',','):'–';$('#sG').textContent=ent(g);
 };
 const render=()=>{
- stats();
- $('#viajes').innerHTML=[...new Set([...items.values()].map(e=>e.viaje).filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('');
- const q=$('#q').value.trim().toLowerCase();
- const arr=[...items.values()].sort(ordenar).reverse().filter(e=>!q||Object.values(e).join(' ').toLowerCase().includes(q));
- if(!arr.length){L.innerHTML=`<p class="empty">${items.size?'Nada coincide con la búsqueda.':'Aún no hay etapas.'}</p>`;return}
+ pintarViajes();stats();
+ const q=plano($('#q').value.trim());
+ const cuenta={};for(const e of items.values()){const k=e.viaje+'|'+e.fecha;cuenta[k]=(cuenta[k]||0)+1}
+ const arr=[...items.values()].filter(enViaje).sort(ordenar).reverse().filter(e=>!q||plano(Object.values(e).join(' ')+' '+fFecha(e.fecha)).includes(q));
+ if(!arr.length){L.innerHTML=`<p class="empty">${q?'Nada coincide con la búsqueda.':(activo==='*'?'Aún no hay etapas.':'Este viaje aún no tiene etapas. Pulsa + Nueva etapa.')}</p>`;return}
  L.innerHTML=arr.map(e=>{
   const d=num(e.kmFin)-num(e.kmIni),km=(d>0&&num(e.kmIni)>0)?d:0;
   const g=num(e.cPern)+num(e.cComb)+num(e.cPeaje)+num(e.cParking)+num(e.cOtros);
@@ -679,7 +847,7 @@ const render=()=>{
   const serv=[num(e.aguaL)?'Agua '+dec(num(e.aguaL))+' l':'',e.grises?'Grises':'',e.negras?'Negras':''].filter(Boolean).join(' · ');
   const donde=[e.sitio,e.ciudad,e.prov,e.pais].filter(Boolean).join(', ');
   return `<article class="e${e.estado==='curso'?' curso':''}">
-   <div class="d">${esc(fFecha(e.fecha))}${e.viaje?' · '+esc(e.viaje):''}${e.estado==='curso'?' · EN CURSO':''}</div>
+   <div class="d">Etapa ${numEtapa(e.viaje,e.fecha,e.id)} · ${esc(diaSemana(e.fecha).slice(0,3))} ${esc(fFecha(e.fecha))}${activo==='*'&&e.viaje?' · '+esc(e.viaje):''}${e.estado==='curso'?' · EN CURSO':''}${cuenta[e.viaje+'|'+e.fecha]>1?' <span class="dup">⚠ fecha repetida</span>':''}</div>
    <h3>${e.origen?esc(e.origen)+' → ':''}${esc(e.destino||e.ciudad||e.lugar||e.sitio||(e.origen?'…':'Etapa sin destino'))}</h3>
    ${moms?`<div class="m"><span>${esc(moms)}</span></div>`:''}
    <div class="m">
@@ -736,15 +904,16 @@ function partes(e){
  out.unshift({f:cur,append:[]});
  return out;
 }
-const PERMANENTE=/datos no válidos|acción desconocida/;
+const PERMANENTE=/datos no válidos|acción desconocida|el viaje tiene etapas/;
 async function llamar(action,data){
  const u=cfg.url+(cfg.url.includes('?')?'&':'?')+'token='+encodeURIComponent(cfg.token)+'&action='+action+'&data='+encodeURIComponent(JSON.stringify(data));
  const j=await jsonp(u);
- if(!j.ok){if(PERMANENTE.test(j.error||''))return false;throw new Error(j.error||'error')}
+ if(!j.ok){if(PERMANENTE.test(j.error||'')){if(/viaje tiene etapas/.test(j.error))msg.textContent='No se borró el viaje: en la hoja tiene etapas.';return false}throw new Error(j.error||'error')}
  if(j.aviso)msg.textContent=j.aviso;
  return true;
 }
 async function api(body){
+ if(body.action==='viaje_add'||body.action==='viaje_del'){await llamar(body.action,{nombre:body.nombre});return {ok:true}}
  const ops=body.entries?body.entries.map(e=>({action:'set',entry:e})):[body];
  for(const op of ops){
   if(op.action==='del'){await llamar('del',{id:op.id});sincIds.delete(op.id);continue}
@@ -765,13 +934,17 @@ async function sync(){
   /* Etapas locales que nunca llegaron a la hoja no se pierden: se vuelven a enviar */
   /* Solo se quitan del dispositivo las etapas borradas desde la app (registro "borradas" del script).
      Cualquier otra que falte en la hoja (hoja vaciada o nueva) se vuelve a subir. */
+  for(const e of j.items){e.fecha=fechaISO(e.fecha);for(const k of NUMK)if(typeof e[k]==='string'&&e[k].trim()!==''){const n=Number(e[k].trim().replace(',','.'));if(isFinite(n))e[k]=n}}
   const rem=new Map(j.items.map(e=>[e.id,e])),bor=new Set(j.borradas||[]);
   let resubidas=0;
   for(const [id,e] of items)if(!rem.has(id)&&!bor.has(id)){rem.set(id,e);encolar({action:'set',entry:e});resubidas++}
-  items=rem;sincIds=new Set(j.items.map(e=>e.id));LS.set('bit_sinc',[...sincIds]);saveLocal();render();
+  items=rem;sincIds=new Set(j.items.map(e=>e.id));LS.set('bit_sinc',[...sincIds]);saveLocal();
+  if(Array.isArray(j.viajes))viajes=j.viajes.slice();
+  migrar();guardarViajes();render();
   if(resubidas)msg.textContent='En la hoja faltaban '+resubidas+' etapa(s) que tiene este dispositivo: se vuelven a subir. (Para borrar etapas, hazlo desde la app.)';
   if(cola.length){setTimeout(sync,500)}
-  if(!editing&&!LS.get('bit_borr',null)){const c=enCurso();if(c)abrir(c);else prefill()}
+  if(!editing&&!LS.get('bit_borr',null)){const c=enCurso();if(c)abrir(c)}
+  else if(editing&&!sucio&&items.has(editing))abrir(items.get(editing));
   else if(editing&&estado==='curso'){prefill();tempsAuto()}
   st.textContent='Sincronizado con Google Sheets a las '+hora()+'.';
  }catch(e){st.textContent=(navigator.onLine?'No se pudo sincronizar ('+e.message+').':'Sin conexión: trabajando con la copia del dispositivo.')+pend()}
@@ -788,11 +961,15 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* Guardar / cerrar / editar / borrar */
 const guardar=cerrar=>{
  const o=read();
+ if(!o.fecha){msg.textContent='La fecha es obligatoria.';return false}
+ if(!o.viaje)o.viaje=activo&&activo!=='*'?activo:'Pruebas';
+ const otra=etapaDe(o.viaje,o.fecha,editing);
+ if(otra){msg.textContent='Ya hay otra etapa con fecha '+fFecha(o.fecha)+' en este viaje. Cambia la fecha.';return false}
  if(num(o.kmIni)&&num(o.kmFin)&&num(o.kmFin)<num(o.kmIni)){msg.textContent='Los km de llegada son menores que los de salida.';return false}
  if(has(o.lat)||has(o.lon)){if(!okGeo(num(o.lat),num(o.lon))){msg.textContent='Revisa las coordenadas.';return false}}
  o.id=editing||nid();o.estado=cerrar?'cerrada':estado;o.guardado=new Date().toISOString();
- items.set(o.id,o);encolar({action:'set',entry:o});saveLocal();render();LS.del('bit_borr');
- if(cerrar){msg.textContent='Etapa cerrada.';reset()}
+ items.set(o.id,o);encolar({action:'set',entry:o});saveLocal();render();LS.del('bit_borr');sucio=false;
+ if(cerrar){reset();$('#sinEtapa').innerHTML='Etapa del '+esc(fFecha(o.fecha))+' cerrada. Pulsa <b>+ Nueva etapa</b> para la siguiente.'}
  else{editing=o.id;estado=o.estado;cabecera();msg.textContent='Guardado a las '+hora()+'.'}
  sync();return true;
 };
@@ -800,10 +977,10 @@ F.addEventListener('submit',e=>{e.preventDefault();guardar(false)});
 $('#close').addEventListener('click',()=>guardar(true));
 L.addEventListener('click',ev=>{
  const b=ev.target.closest('button');if(!b)return;const id=b.dataset.id;
- if(b.classList.contains('ed')){const e=items.get(id);if(!e)return;abrir(e);F.scrollIntoView({behavior:'smooth'});return}
+  if(b.classList.contains('ed')){const e=items.get(id);if(!e)return;if(editing!==id)guardarBorr();abrir(e);F.scrollIntoView({behavior:'smooth'});return}
  if(b.classList.contains('del')){
   if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='¿Seguro? Pulsa otra vez';setTimeout(()=>{b.classList.remove('sure');b.textContent='Borrar'},4000);return}
-  items.delete(id);encolar({action:'del',id});saveLocal();render();if(editing===id)reset();sync();
+  items.delete(id);encolar({action:'del',id});saveLocal();if(editing===id)reset();render();sync();
  }
 });
 
@@ -855,16 +1032,18 @@ $('#imp').addEventListener('change',async e=>{
   for(const k of ['grises','negras'])o[k]=/^(sí|si|true|verdadero|1)$/i.test(o[k]||'');
   if(o.coords&&!o.lat){const g=parseGeo(o.coords);if(g){o.lat=g[0];o.lon=g[1]}}delete o.coords;
   for(const k of NUMK){const v=String(o[k]??'').trim();o[k]=v===''?'':num(v)}
-  o.id=o.id||nid();o.estado=o.estado||'cerrada';o.guardado=new Date().toISOString();items.set(o.id,o);nuevos.push(o)}
+  o.fecha=fechaISO(o.fecha);o.viaje=o.viaje||(activo&&activo!=='*'?activo:'Pruebas');o.id=o.id||nid();o.estado=o.estado||'cerrada';o.guardado=new Date().toISOString();items.set(o.id,o);nuevos.push(o)}
  if(nuevos.length)encolar({action:'set',entries:nuevos});
  saveLocal();render();e.target.value='';
  msg.textContent=nuevos.length+' etapa(s) importadas.';sync();
 });
 
 /* Inicio: borrador pendiente > etapa en curso > etapa nueva */
+migrar();
+if(!activo){const c=[...items.values()].filter(e=>e.estado==='curso').sort(ordenar).pop();activo=c?c.viaje:(listaViajes()[0]||'*');guardarViajes()}
 render();
 const B=LS.get('bit_borr',null);
-if(B&&B.o){F.reset();editing=B.id||null;estado=B.estado||'curso';fill(B.o);cabecera()}
+if(B&&B.o){F.reset();editing=B.id||null;estado=B.estado||'curso';fill(B.o);geoOLive();cabecera();verForm(true);sucio=true}
 else{const c=enCurso();if(c)abrir(c);else reset()}
 sync();setTimeout(()=>{completar();tempsAuto()},1500);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});

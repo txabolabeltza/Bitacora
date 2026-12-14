@@ -1,6 +1,6 @@
 /* Bitácora de la autocaravana · service worker
    Cambia CACHE en cada versión para que los dispositivos descarguen la nueva. */
-const CACHE = 'bitacora-v18';
+const CACHE = 'bitacora-v19b';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Bitácora de la autocaravana
-  VERSION = "v14"
+  VERSION = "v18"
   v1  Versión dentro de Claude: formulario, diario, totales, CSV.
   v2  Coordenadas en latitud/longitud decimal, pegar coordenadas o enlaces de mapa.
   v3  App independiente (GitHub Pages): icono, sin conexión, GPS, Google Sheets, CSV, tiempo de Open-Meteo.
@@ -18,6 +18,19 @@
   v7  Sección Visitas (líneas de texto que se añaden solas, hasta 6). Quitado el botón Vaciar.
   v8  Dos temperaturas por momento: °C mío (a mano) y °C web (Open-Meteo ajustado a la altura, editable).
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
+  v18 Campo Viaje (se copia de la etapa anterior y sugiere los ya usados). Requiere Codigo_v18.gs,
+      que crea una pestaña por viaje en la hoja con los campos en vertical.
+      Coordenadas de salida: de la última etapa anterior que las tenga; si no, botón GPS salida o a mano.
+      °C web de Arriba/Salida se calcula también cuando llegan las coordenadas de salida.
+      Protección: solo desaparecen de un dispositivo las etapas borradas desde la app; si la hoja se
+      vacía o se cambia por otra, la app vuelve a subir sus etapas y avisa.
+  v17 Km salida = km llegada de la última etapa anterior que los tenga (también al reabrir una etapa en curso).
+      "Origen" pasa a llamarse "Salida de" (arriba, junto a fecha y km salida).
+      "Destino" pasa a llamarse "Llegada a" y baja al final del día con km llegada y km recorridos.
+  v16 Coordenadas escritas a mano: al completar latitud y longitud se buscan solos lugar, ciudad, provincia, país,
+      altura y tiempo (solo rellena campos vacíos; el botón "Buscar lugar" sustituye). Aviso si no hay lugar (mar).
+  v15 Cabecera de totales ajustada: Etapas 3 cifras, Km 5, Noches 3, l/100 km 1 decimal, Gasto 5 (enteros).
+      Números algo más pequeños. Funciona con el script v14 (SCRIPT_MIN): solo cambia la app.
   v14 Revisión completa. App y script con el mismo número (Codigo_v14.gs). Etapas largas se envían en partes.
       Errores de Google se muestran con su texto. No se pierden etapas locales que aún no estaban en la hoja.
       Título de etapa con ciudad o lugar si falta el destino. Ajustes se abre solo si falta la URL.
@@ -55,9 +68,9 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
 
 header{background:var(--road);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 0 0}
 header h1{font-size:clamp(22px,5vw,40px)}
-.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:#3a4047;margin-top:10px}
-.stats div{background:var(--road);padding:6px 8px}
-.stats b{display:block;font-size:20px;font-weight:800;color:var(--sun);line-height:1.1}
+.stats{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,5fr) minmax(0,3fr) minmax(0,4fr) minmax(0,5fr);gap:1px;background:#3a4047;margin-top:10px}
+.stats div{background:var(--road);padding:5px 7px;white-space:nowrap;overflow:hidden}
+.stats b{display:block;font-size:17px;font-variant-numeric:tabular-nums;font-weight:800;color:var(--sun);line-height:1.1}
 .stats span{font-size:11px;color:#c9ced4;line-height:1.1;display:block}
 #st{font-size:12px;margin:6px 0 0;color:#c9ced4}
 .lane{height:6px;margin-top:10px;background:repeating-linear-gradient(90deg,var(--sun) 0 36px,transparent 36px 58px)}
@@ -132,7 +145,7 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
    <div><b id="sK">0</b><span>Km</span></div>
    <div><b id="sN">0</b><span>Noches</span></div>
    <div><b id="sC">–</b><span>l/100 km</span></div>
-   <div><b id="sG">0 €</b><span>Gasto</span></div>
+   <div><b id="sG">0</b><span>Gasto €</span></div>
   </div>
   <p id="st">Cargando…</p>
  </div>
@@ -148,18 +161,23 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
   <div class="row">
    <label>Fecha<input type="date" name="fecha" required></label>
    <label>Km salida<input name="kmIni" inputmode="numeric"></label>
-   <label>Km llegada<input name="kmFin" inputmode="numeric"></label>
   </div>
-  <p class="calc">Recorridos: <b id="kmR">–</b></p>
+  <div class="row r1">
+   <label>Viaje<input name="viaje" list="viajes" placeholder="Ej. Pirineo 2027" autocomplete="off"></label>
+   <label>Salida de<input name="origen" placeholder="De la etapa anterior"></label>
+  </div>
+  <div class="row r3">
+   <label>Lat. salida<input name="latO" autocapitalize="off"></label>
+   <label>Lon. salida<input name="lonO" autocapitalize="off"></label>
+   <div style="align-self:end"><button class="btn" type="button" id="gpsO" style="width:100%">GPS salida</button></div>
+  </div>
+  <p class="calc" id="geoO"></p>
+  <datalist id="viajes"></datalist>
   <div class="mom momh"><span></span><span>Hora</span><span>°C mío</span><span>°C web</span></div>
   <div class="mom"><span>Arriba</span><input class="hora" name="hArr" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tArr" inputmode="decimal" autocapitalize="off"><input class="web" name="wArr" inputmode="decimal" autocapitalize="off"></div>
   <div class="mom"><span>Salida</span><input class="hora" name="hSal" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tSal" inputmode="decimal" autocapitalize="off"><input class="web" name="wSal" inputmode="decimal" autocapitalize="off"></div>
   <p class="calc" id="tO">°C web: Open-Meteo a esa hora y altura. Se rellena solo y se puede cambiar.</p>
-  <input name="latO" hidden><input name="lonO" hidden><input name="altO" hidden>
-  <div class="row">
-   <label>Origen<input name="origen" placeholder="De la etapa anterior"></label>
-   <label>Destino<input name="destino" placeholder="Con el GPS al llegar"></label>
-  </div>
+  <input name="altO" hidden>
  </details>
 
  <details class="sec" open><summary>Combustible</summary>
@@ -250,6 +268,11 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
    <label>País<input name="pais"></label>
   </div>
   <div class="acts"><button class="btn" type="button" id="nomi">Buscar lugar de estas coordenadas</button></div>
+  <div class="row" style="margin-top:8px">
+   <label class="w2">Llegada a<input name="destino" placeholder="Con el GPS al llegar"></label>
+   <label>Km llegada<input name="kmFin" inputmode="numeric"></label>
+  </div>
+  <p class="calc">Recorridos: <b id="kmR">–</b></p>
   <div class="mom momh"><span></span><span>Hora</span><span>°C mío</span><span>°C web</span></div>
   <div class="mom"><span>Llegada</span><input class="hora" name="hLle" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tLle" inputmode="decimal" autocapitalize="off"><input class="web" name="wLle" inputmode="decimal" autocapitalize="off"></div>
   <div class="mom"><span>Final</span><input class="hora" name="hFin" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tFin" inputmode="decimal" autocapitalize="off"><input class="web" name="wFin" inputmode="decimal" autocapitalize="off"></div>
@@ -290,7 +313,8 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
 
 <script>
 {
-const VERSION="v14";
+const VERSION="v18";
+const SCRIPT_MIN=18; /* versión mínima de Codigo_vNN.gs que necesita esta app */
 const $=s=>document.querySelector(s);
 const F=$('#f'),L=$('#L'),msg=$('#msg'),st=$('#st');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -310,7 +334,7 @@ const COLS=[['id','ID'],['estado','Estado'],['fecha','Fecha'],['hArr','Hora arri
  ['aguaL','Agua litros'],['grises','Grises'],['negras','Negras'],['cPeaje','Peajes'],['cParking','Parking'],['gc1','Gasto 1'],['gi1','Gasto 1 €'],['gc2','Gasto 2'],['gi2','Gasto 2 €'],['gc3','Gasto 3'],['gi3','Gasto 3 €'],['gc4','Gasto 4'],['gi4','Gasto 4 €'],['cOtros','Total gastos varios'],['notas','Notas'],
  ['tiempo','Tiempo'],['temp','Temperatura'],['tMin','Mínima'],['tMax','Máxima'],['lluvia','Lluvia mm'],['tipo','Pernocta'],['val','Estrellas'],['lugar','Lugar exacto'],
  ['cPern','Coste pernocta'],['lat','Latitud'],['lon','Longitud'],['alt','Altura m'],['sitio','Lugar'],['ciudad','Ciudad'],['prov','Provincia'],['pais','País'],
- ['hLle','Hora llegada'],['tLle','°C mío llegada'],['hFin','Hora final'],['tFin','°C mío final'],['latO','Latitud origen'],['lonO','Longitud origen'],['vi1','Visita 1'],['vi2','Visita 2'],['vi3','Visita 3'],['vi4','Visita 4'],['vi5','Visita 5'],['vi6','Visita 6'],['wArr','°C web arriba'],['wSal','°C web salida'],['wLle','°C web llegada'],['wFin','°C web final'],['altO','Altura origen']];
+ ['hLle','Hora llegada'],['tLle','°C mío llegada'],['hFin','Hora final'],['tFin','°C mío final'],['latO','Latitud origen'],['lonO','Longitud origen'],['viaje','Viaje'],['vi1','Visita 1'],['vi2','Visita 2'],['vi3','Visita 3'],['vi4','Visita 4'],['vi5','Visita 5'],['vi6','Visita 6'],['wArr','°C web arriba'],['wSal','°C web salida'],['wLle','°C web llegada'],['wFin','°C web final'],['altO','Altura origen']];
 $('#ver').textContent='Versión '+VERSION;
 
 /* Almacenamiento local */
@@ -379,20 +403,35 @@ const gpsErr=err=>err&&err.code===1?'Permiso de ubicación denegado. En el iPhon
 /* Nominatim: lugar, ciudad, provincia, país */
 async function lugarDe(a,b){
  const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${a}&lon=${b}&zoom=18&addressdetails=1&accept-language=es`);
- const j=await r.json();const A=j.address||{};
+ const j=await r.json();if(j.error)throw new Error('sinlugar');const A=j.address||{};
  return {sitio:j.name||A.road||A.pedestrian||A.neighbourhood||A.suburb||A.hamlet||'',ciudad:A.city||A.town||A.village||A.municipality||A.hamlet||'',
   prov:A.province||A.state_district||A.county||A.state||'',pais:A.country||''};
 }
-async function nominatim(a,b){
+/* forzar=true (GPS, pegar, botón): sustituye. forzar=false (escritas a mano): solo rellena lo vacío */
+async function nominatim(a,b,forzar=true){
  $('#geo').insertAdjacentText('beforeend',' · buscando lugar…');
  try{
   const P=await lugarDe(a,b);
-  F.sitio.value=P.sitio;F.ciudad.value=P.ciudad;F.prov.value=P.prov;F.pais.value=P.pais;
+  for(const k of ['sitio','ciudad','prov','pais'])if(forzar||!F[k].value)F[k].value=P[k];
   if(!F.destino.value&&P.ciudad)F.destino.value=P.ciudad;
   geoLive();
- }catch(e){geoLive();$('#geo').insertAdjacentText('beforeend',' · no se pudo buscar el lugar (escríbelo a mano).')}
+ }catch(e){geoLive();$('#geo').insertAdjacentText('beforeend',e.message==='sinlugar'?' · no hay ningún lugar con nombre en esas coordenadas (¿mar o zona deshabitada?). Escríbelo a mano.':' · no se pudo buscar el lugar (sin conexión): escríbelo a mano.')}
  borrador();
 }
+async function altura(a,b){
+ if(F.alt.value)return;
+ try{const j=await (await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${a}&longitude=${b}`)).json();
+  if(j.elevation&&isFinite(j.elevation[0])&&!F.alt.value){F.alt.value=Math.round(j.elevation[0]);borrador()}}catch(e){}
+}
+/* Coordenadas escritas a mano: al salir del campo con las dos válidas, buscar lo demás */
+let ultCoord='';
+const alCambiarCoord=()=>{
+ if(!geoLive())return;
+ const a=num(F.lat.value),b=num(F.lon.value),k=a.toFixed(4)+','+b.toFixed(4);
+ if(k===ultCoord)return;ultCoord=k;
+ nominatim(a,b,false);altura(a,b);meteo(false);
+};
+F.lat.addEventListener('change',alCambiarCoord);F.lon.addEventListener('change',alCambiarCoord);
 $('#gps').addEventListener('click',async()=>{
  const b=$('#gps');b.disabled=true;$('#geo').textContent='Buscando posición…';
  try{
@@ -405,7 +444,7 @@ $('#gps').addEventListener('click',async()=>{
  }catch(err){$('#geo').textContent=gpsErr(err)}
  finally{b.disabled=false}
 });
-$('#nomi').addEventListener('click',()=>{if(geoLive())nominatim(num(F.lat.value),num(F.lon.value));});
+$('#nomi').addEventListener('click',()=>{if(geoLive()){const a=num(F.lat.value),b=num(F.lon.value);nominatim(a,b,true);altura(a,b)}});
 $('#pegar').addEventListener('input',e=>{
  const g=parseGeo(e.target.value);
  if(g&&okGeo(g[0],g[1])){F.lat.value=g[0].toFixed(5);F.lon.value=g[1].toFixed(5);e.target.value='';geoLive();nominatim(F.lat.value,F.lon.value);meteo(false);tempsAuto()}
@@ -441,6 +480,38 @@ async function tempHora(a,b,f,h,al){
  const [hh,mm]=h.split(':').map(Number);const x=T[hh],y=T[Math.min(23,hh+1)];
  if(x==null)return null;return Math.round((y==null?x:x+(y-x)*(mm||0)/60)*10)/10;
 }
+/* Coordenadas de salida: GPS por la mañana o escritas a mano */
+const geoOLive=()=>{
+ const la=F.latO.value.trim(),lo=F.lonO.value.trim(),out=$('#geoO');
+ F.latO.classList.remove('bad');F.lonO.classList.remove('bad');
+ if(!la&&!lo){out.textContent='';return false}
+ const a=num(la),b=num(lo);
+ if(!la||!lo||!okGeo(a,b)){if(la&&!(Math.abs(a)<=90))F.latO.classList.add('bad');if(lo&&!(Math.abs(b)<=180))F.lonO.classList.add('bad');
+  out.textContent='Revisa las coordenadas de salida.';return false}
+ out.innerHTML='Salida: '+mapLinks(a.toFixed(5),b.toFixed(5));return true;
+};
+let ultCoordO='';
+async function alCambiarCoordO(forzar){
+ if(!geoOLive())return;
+ const a=num(F.latO.value),b=num(F.lonO.value),k=a.toFixed(4)+','+b.toFixed(4);
+ if(k===ultCoordO&&!forzar)return;ultCoordO=k;
+ if(!forzar)F.altO.value='';
+ if(!F.altO.value){try{const j=await (await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${a}&longitude=${b}`)).json();if(j.elevation&&isFinite(j.elevation[0]))F.altO.value=Math.round(j.elevation[0])}catch(e){}}
+ if(!F.origen.value){try{const P=await lugarDe(a,b);if(P.ciudad&&!F.origen.value)F.origen.value=P.ciudad}catch(e){}}
+ tempsAuto();borrador();
+}
+F.latO.addEventListener('input',geoOLive);F.lonO.addEventListener('input',geoOLive);
+F.latO.addEventListener('change',()=>alCambiarCoordO(false));F.lonO.addEventListener('change',()=>alCambiarCoordO(false));
+$('#gpsO').addEventListener('click',async()=>{
+ const bt=$('#gpsO');bt.disabled=true;$('#geoO').textContent='Buscando posición…';
+ try{
+  const p=await pos({enableHighAccuracy:true,timeout:20000,maximumAge:60000});
+  F.latO.value=p.coords.latitude.toFixed(5);F.lonO.value=p.coords.longitude.toFixed(5);
+  F.altO.value=p.coords.altitude!=null?Math.round(p.coords.altitude):'';
+  ultCoordO='';await alCambiarCoordO(true);
+ }catch(err){$('#geoO').textContent=gpsErr(err)}
+ finally{bt.disabled=false}
+});
 const coordsDe=t=>{const a=num(t==='O'?F.latO.value:F.lat.value),b=num(t==='O'?F.lonO.value:F.lon.value);return okGeo(a,b)?[a,b,(t==='O'?F.altO:F.alt).value]:null};
 async function tempsAuto(){
  const f=F.fecha.value;if(!f)return;
@@ -451,7 +522,7 @@ async function tempsAuto(){
   const c=coordsDe(t);if(!c){if(t==='O')sinOrigen=true;continue}
   try{const v=await tempHora(c[0],c[1],f,h,c[2]);if(v!=null){wi.value=dec(v);wi.dataset.auto='1'}}catch(e){}
  }
- $('#tO').textContent=sinOrigen?'°C web: falta la ubicación del origen (llega de la etapa anterior).':'°C web: Open-Meteo a esa hora y altura. Se rellena solo y se puede cambiar.';
+ $('#tO').textContent=sinOrigen?'°C web de Arriba/Salida: faltan las coordenadas de salida (pulsa GPS salida o escríbelas).':'°C web: Open-Meteo a esa hora y altura. Se rellena solo y se puede cambiar.';
  borrador();
 }
 const autoOff=()=>['wArr','wSal','wLle','wFin'].forEach(k=>delete F[k].dataset.auto);
@@ -530,10 +601,18 @@ $('#met').addEventListener('click',()=>meteo(true));
 const ordenar=(a,b)=>(String(a.fecha)+(a.hSal||a.hArr||'')).localeCompare(String(b.fecha)+(b.hSal||b.hArr||''));
 const ultima=excl=>[...items.values()].filter(e=>e.id!==excl).sort(ordenar).pop()||null;
 const enCurso=()=>[...items.values()].filter(e=>e.estado==='curso').sort(ordenar).pop()||null;
-const prefill=()=>{const u=ultima(editing);if(!u)return;
- if(!F.origen.value)F.origen.value=u.destino||u.ciudad||'';
- if(!F.kmIni.value&&has(u.kmFin))F.kmIni.value=u.kmFin;
- if(!F.latO.value&&has(u.lat)&&has(u.lon)){F.latO.value=u.lat;F.lonO.value=u.lon;F.altO.value=has(u.alt)?u.alt:''}};
+/* Etapas anteriores a la que se está rellenando (por fecha), de la más antigua a la más reciente */
+const previas=()=>{const f=F.fecha.value||hoy();return [...items.values()].filter(e=>e.id!==editing&&String(e.fecha||'')<=f).sort(ordenar)};
+const prefill=()=>{const pv=previas(),u=pv[pv.length-1];
+ const conKm=pv.filter(e=>has(e.kmFin)&&num(e.kmFin)>0).pop();
+ if(!F.kmIni.value&&conKm)F.kmIni.value=conKm.kmFin;
+ const conViaje=pv.filter(e=>e.viaje).pop();
+ if(!F.viaje.value&&conViaje)F.viaje.value=conViaje.viaje;
+ const conDest=pv.filter(e=>e.destino||e.ciudad).pop();
+ if(!F.origen.value&&conDest)F.origen.value=conDest.destino||conDest.ciudad;
+ if(!u)return;
+ const conGeo=pv.filter(e=>okGeo(num(e.lat),num(e.lon))&&has(e.lat)&&has(e.lon)).pop();
+ if(!F.latO.value&&!F.lonO.value&&conGeo){F.latO.value=conGeo.lat;F.lonO.value=conGeo.lon;F.altO.value=has(conGeo.alt)?conGeo.alt:'';geoOLive()}};
 const read=()=>{
  const o={};
  for(const el of F.elements){if(!el.name)continue;o[el.name]=el.type==='checkbox'?el.checked:el.value.trim()}
@@ -561,10 +640,10 @@ const cabecera=()=>{
 };
 const reset=()=>{
  F.reset();autoOff();editing=null;estado='curso';rating=0;paint();wxSet('');
- F.fecha.value=hoy();prefill();live();geoLive();cabecera();LS.del('bit_borr');
+ F.fecha.value=hoy();prefill();live();geoLive();geoOLive();cabecera();LS.del('bit_borr');
  metMsg('Con la fecha y la ubicación del destino (Open-Meteo). Editable a mano.');
 };
-const abrir=e=>{F.reset();autoOff();editing=e.id;estado=e.estado==='curso'?'curso':'cerrada';fill(e);cabecera()};
+const abrir=e=>{F.reset();autoOff();editing=e.id;estado=e.estado==='curso'?'curso':'cerrada';fill(e);geoOLive();if(estado==='curso'){prefill();live();tempsAuto()}cabecera()};
 
 /* Borrador automático: lo escrito no se pierde aunque cierres la app */
 let tB;
@@ -579,11 +658,13 @@ const stats=()=>{
   const d=num(e.kmFin)-num(e.kmIni);km+=(d>0&&num(e.kmIni)>0)?d:0;
   if(e.tipo)n++;g+=num(e.cPern)+num(e.cComb)+num(e.cPeaje)+num(e.cParking)+num(e.cOtros);lit+=num(e.litros);
  }
- $('#sE').textContent=items.size;$('#sK').textContent=km.toLocaleString('es-ES');$('#sN').textContent=n;
- $('#sC').textContent=(lit>0&&km>0)?(lit/km*100).toFixed(1).replace('.',','):'–';$('#sG').textContent=eur(g);
+ const ent=v=>Math.round(v).toLocaleString('es-ES');
+ $('#sE').textContent=ent(items.size);$('#sK').textContent=ent(km);$('#sN').textContent=ent(n);
+ $('#sC').textContent=(lit>0&&km>0)?(lit/km*100).toFixed(1).replace('.',','):'–';$('#sG').textContent=ent(g);
 };
 const render=()=>{
  stats();
+ $('#viajes').innerHTML=[...new Set([...items.values()].map(e=>e.viaje).filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('');
  const q=$('#q').value.trim().toLowerCase();
  const arr=[...items.values()].sort(ordenar).reverse().filter(e=>!q||Object.values(e).join(' ').toLowerCase().includes(q));
  if(!arr.length){L.innerHTML=`<p class="empty">${items.size?'Nada coincide con la búsqueda.':'Aún no hay etapas.'}</p>`;return}
@@ -598,7 +679,7 @@ const render=()=>{
   const serv=[num(e.aguaL)?'Agua '+dec(num(e.aguaL))+' l':'',e.grises?'Grises':'',e.negras?'Negras':''].filter(Boolean).join(' · ');
   const donde=[e.sitio,e.ciudad,e.prov,e.pais].filter(Boolean).join(', ');
   return `<article class="e${e.estado==='curso'?' curso':''}">
-   <div class="d">${esc(fFecha(e.fecha))}${e.estado==='curso'?' · EN CURSO':''}</div>
+   <div class="d">${esc(fFecha(e.fecha))}${e.viaje?' · '+esc(e.viaje):''}${e.estado==='curso'?' · EN CURSO':''}</div>
    <h3>${e.origen?esc(e.origen)+' → ':''}${esc(e.destino||e.ciudad||e.lugar||e.sitio||(e.origen?'…':'Etapa sin destino'))}</h3>
    ${moms?`<div class="m"><span>${esc(moms)}</span></div>`:''}
    <div class="m">
@@ -660,6 +741,7 @@ async function llamar(action,data){
  const u=cfg.url+(cfg.url.includes('?')?'&':'?')+'token='+encodeURIComponent(cfg.token)+'&action='+action+'&data='+encodeURIComponent(JSON.stringify(data));
  const j=await jsonp(u);
  if(!j.ok){if(PERMANENTE.test(j.error||''))return false;throw new Error(j.error||'error')}
+ if(j.aviso)msg.textContent=j.aviso;
  return true;
 }
 async function api(body){
@@ -681,11 +763,16 @@ async function sync(){
   while(cola.length){await api(cola[0]);cola.shift();saveLocal()}
   const j=await jsonp(cfg.url+(cfg.url.includes('?')?'&':'?')+'token='+encodeURIComponent(cfg.token));if(!j.ok)throw new Error(j.error||'error');
   /* Etapas locales que nunca llegaron a la hoja no se pierden: se vuelven a enviar */
-  const rem=new Map(j.items.map(e=>[e.id,e]));
-  for(const [id,e] of items)if(!rem.has(id)&&!sincIds.has(id)){rem.set(id,e);encolar({action:'set',entry:e})}
+  /* Solo se quitan del dispositivo las etapas borradas desde la app (registro "borradas" del script).
+     Cualquier otra que falte en la hoja (hoja vaciada o nueva) se vuelve a subir. */
+  const rem=new Map(j.items.map(e=>[e.id,e])),bor=new Set(j.borradas||[]);
+  let resubidas=0;
+  for(const [id,e] of items)if(!rem.has(id)&&!bor.has(id)){rem.set(id,e);encolar({action:'set',entry:e});resubidas++}
   items=rem;sincIds=new Set(j.items.map(e=>e.id));LS.set('bit_sinc',[...sincIds]);saveLocal();render();
+  if(resubidas)msg.textContent='En la hoja faltaban '+resubidas+' etapa(s) que tiene este dispositivo: se vuelven a subir. (Para borrar etapas, hazlo desde la app.)';
   if(cola.length){setTimeout(sync,500)}
   if(!editing&&!LS.get('bit_borr',null)){const c=enCurso();if(c)abrir(c);else prefill()}
+  else if(editing&&estado==='curso'){prefill();tempsAuto()}
   st.textContent='Sincronizado con Google Sheets a las '+hora()+'.';
  }catch(e){st.textContent=(navigator.onLine?'No se pudo sincronizar ('+e.message+').':'Sin conexión: trabajando con la copia del dispositivo.')+pend()}
  finally{syncing=false}
@@ -731,7 +818,7 @@ $('#cTest').addEventListener('click',async()=>{
  let j;
  try{j=await jsonp(u)}catch(e){out.textContent='No funciona: '+e.message+'.';return}
  if(!j.ok){out.textContent=j.error==='clave incorrecta'?'Conecta, pero la clave no coincide con la de Codigo.gs (mira mayúsculas, espacios y que guardaste e implementaste una versión nueva).':'Conecta, pero responde: '+j.error;return}
- out.textContent='Conexión correcta: script '+(j.version||'?')+', '+(j.items?j.items.length:0)+' etapas en la hoja.'+(j.version!==VERSION?' Ojo: la app es '+VERSION+' y el script '+(j.version||'?')+'. Pega Codigo_'+VERSION+'.gs, guarda e implementa.':'');
+ out.textContent='Conexión correcta: script '+(j.version||'?')+', '+(j.items?j.items.length:0)+' etapas en la hoja.'+(parseInt(String(j.version||'v0').slice(1))<SCRIPT_MIN?' Ojo: el script es antiguo; necesita Codigo_v'+SCRIPT_MIN+'.gs o posterior.':' El script es el correcto.');
 });
 $('#cSave').addEventListener('click',()=>{
  cfg={url:$('#cUrl').value.trim(),token:$('#cTok').value.trim()};LS.set('bit_cfg',cfg);
@@ -758,10 +845,12 @@ const parseCSV=t=>{t=t.replace(/^﻿/,'');const rows=[];let row=[],f='',q=false;
 $('#imp').addEventListener('change',async e=>{
  const file=e.target.files[0];if(!file)return;
  const rows=parseCSV(await file.text());const head=rows.shift()||[];
- const lab=Object.fromEntries(COLS.map(([k,l])=>[l,k]));lab['Coordenadas']='coords';lab['Valoración']='val';lab['Otros gastos']='cOtros';lab['Concepto otros']='concOtros';
+ const lab=Object.fromEntries(COLS.map(([k,l])=>[l,k]));lab['Coordenadas']='coords';lab['Valoración']='val';lab['Otros gastos']='cOtros';lab['Salida de']='origen';lab['Llegada a']='destino';lab['Concepto otros']='concOtros';
  const keys=head.map(h=>lab[h.trim()]);
+ if(keys.filter(Boolean).length<3||!keys.includes('fecha')){msg.textContent='Ese archivo no es un CSV de la bitácora (no tiene las columnas esperadas). No se ha importado nada.';e.target.value='';return}
  const nuevos=[];
  for(const r of rows){if(!r.some(x=>x.trim()))continue;
+  if(!keys.some((k,i)=>k&&k!=='id'&&String(r[i]??'').trim()))continue;
   const o={};keys.forEach((k,i)=>{if(k)o[k]=(r[i]??'').trim()});
   for(const k of ['grises','negras'])o[k]=/^(sí|si|true|verdadero|1)$/i.test(o[k]||'');
   if(o.coords&&!o.lat){const g=parseGeo(o.coords);if(g){o.lat=g[0];o.lon=g[1]}}delete o.coords;

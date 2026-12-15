@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Bitácora de la autocaravana
-  VERSION = "v22"
+  VERSION = "v23"
   v1  Versión dentro de Claude: formulario, diario, totales, CSV.
   v2  Coordenadas en latitud/longitud decimal, pegar coordenadas o enlaces de mapa.
   v3  App independiente (GitHub Pages): icono, sin conexión, GPS, Google Sheets, CSV, tiempo de Open-Meteo.
@@ -18,10 +18,14 @@
   v7  Sección Visitas (líneas de texto que se añaden solas, hasta 6). Quitado el botón Vaciar.
   v8  Dos temperaturas por momento: °C mío (a mano) y °C web (Open-Meteo ajustado a la altura, editable).
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
+  v23 Tiempo registrado: se añaden Tormenta (también desde la web) y Helada.
+      Listas editables en la hoja "Listas" de Google Sheets: tipos de Pernocta y matriz de Tiempo registrado
+      (4 columnas; celda vacía = hueco). Valores antiguos que ya no estén en la lista se conservan.
+      Requiere Codigo_v23.gs.
   v22 Diseño: sin título grande ni "Viaje:" repetido; "Etapa nº N · en curso" en la cabecera naranja; panel de nueva
       etapa en una línea; + Viaje a la altura del selector; fecha sin salirse; día sin negrita.
-      Tiempo registrado en 4 columnas: Soleado, Gris, Nublado, Niebla / Lluvia, Nieve, Granizo, Viento /
-      Calor, Calor +, Frío, Frío + ("Poco nuboso" pasa a "Gris"). Lluvia l/m². Guardar responde "✓ Guardado".
+      Tiempo registrado en 4 columnas: Soleado, Gris, Nublado, Niebla / Lluvia, Granizo, Nieve /
+      Viento, Tormenta, Helada / Calor, Calor +, Frío, Frío + ("Poco nuboso" pasa a "Gris"). Lluvia l/m². Guardar responde "✓ Guardado".
       Salida de / Llegada a escritos a mano: al localizarlos se añade la provincia, p. ej. "Kirkenes (Finnmark)".
   v22 Intro pasa al campo siguiente (no guarda); la hora salta sola al °C al escribir 4 cifras (0730) o hh:mm.
   v21 Tiempo del día en dos líneas: real (Temp., Mín., Máx., Lluvia) y ≈ previsión atenuada debajo. En fecha
@@ -204,9 +208,10 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 .eLine>span{font-size:12px;color:var(--mute);font-weight:600;width:50px;line-height:1.15}
 .eLine input{width:0;min-width:0;flex:1 1 0;margin:0;padding:5px 6px;font-size:15px}.eLine .btn{flex:none}
 .eLine .btn{font-size:15px;min-height:40px;padding:0 10px}
-#wx{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
-#wx label{padding:0 6px!important;min-height:32px!important;font-size:13px!important;gap:4px!important;border-radius:8px!important;white-space:nowrap;overflow:hidden}
-#wx input{width:15px!important;height:15px!important;flex:none}
+#wx{display:grid!important;grid-template-columns:repeat(4,auto);gap:3px}
+#wx label{padding:0 3px!important;min-height:32px!important;font-size:12px!important;gap:2px!important;letter-spacing:-.1px;border-radius:8px!important;white-space:nowrap;overflow:hidden}
+#wx input{width:14px!important;height:14px!important;flex:none}
+#wx>span{min-height:0}
 .btn.hecho{background:#2e9d5b!important;border-color:#2e9d5b!important;color:#fff!important}
 #sinEtapa{padding:14px}
 </style>
@@ -304,9 +309,6 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
   <div class="row">
    <label class="w2">Tipo<select name="tipo">
     <option value="">— Sin pernocta —</option>
-    <option>AC</option><option>AC pago</option><option>Camping</option><option>Parque Natural</option>
-    <option>Naturaleza</option><option>Parking</option><option>Calle</option><option>Plaza</option>
-    <option>PicNic</option><option>Hotel</option><option>Casa</option><option>Otro</option>
    </select></label>
    <div class="w2"><label>Estrellas</label><div class="stars" id="stars"></div></div>
   </div>
@@ -399,8 +401,8 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 <button type="button" id="pm" hidden tabindex="-1">±</button>
 <script>
 {
-const VERSION="v22";
-const SCRIPT_MIN=21; /* versión mínima de Codigo_vNN.gs que necesita esta app */
+const VERSION="v23";
+const SCRIPT_MIN=23; /* versión mínima de Codigo_vNN.gs que necesita esta app */
 const $=s=>document.querySelector(s);
 const F=$('#f'),L=$('#L'),msg=$('#msg'),st=$('#st');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -424,8 +426,12 @@ const fechaISO=v=>{const s=String(v??'').trim();if(!s)return '';let m,y,mo,d;
  return y+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0')};
 const dec=v=>String(Math.round(v*10)/10).replace('.',',');
 const nid=()=>'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-const WX=['Soleado','Gris','Nublado','Niebla','Lluvia','Nieve','Granizo','Viento','Calor','Calor +','Frío','Frío +'];
-const WXALT={'Poco nuboso':'Gris','Tormenta':'Lluvia'};/* valores antiguos */
+/* Listas: por defecto; se sustituyen por las de la hoja "Listas" al sincronizar */
+const LISTAS_DEF={pernocta:['AC','AC pago','Camping','Parque Natural','Naturaleza','Parking','Calle','Plaza','PicNic','Hotel','Casa','Otro'],
+ tiempo:[['Soleado','Gris','Nublado','Niebla'],['Lluvia','Granizo','Nieve',''],['Viento','Tormenta','Helada',''],['Calor','Calor +','Frío','Frío +']]};
+const listasOk=l=>l&&Array.isArray(l.pernocta)&&l.pernocta.length&&Array.isArray(l.tiempo)&&l.tiempo.length&&l.tiempo.every(Array.isArray);
+let LISTAS=(()=>{try{const l=JSON.parse(localStorage.getItem('bit_listas'));return listasOk(l)?l:LISTAS_DEF}catch(e){return LISTAS_DEF}})();
+const WXALT={'Poco nuboso':'Gris'};/* valores antiguos */
 const MOM=[['Arr','Arriba'],['Sal','Salida'],['Lle','Llegada'],['Fin','Final']];
 const NUMK=['kmIni','kmFin','tArr','tSal','tLle','tFin','litros','cComb','aguaL','cPeaje','cParking','cOtros','gi1','gi2','gi3','gi4','temp','tMin','tMax','lluvia','val','cPern','lat','lon','alt','latO','lonO','altO','wArr','wSal','wLle','wFin','pArr','pSal','pLle','pFin','pTemp','pMin','pMax','pLluvia'];
 const COLS=[['id','ID'],['estado','Estado'],['fecha','Fecha'],['hArr','Hora arriba'],['tArr','°C mío arriba'],['hSal','Hora salida'],['tSal','°C mío salida'],
@@ -447,9 +453,19 @@ let sincIds=new Set(LS.get('bit_sinc',[]));
 let viajes=LS.get('bit_viajes',[]),activo=LS.get('bit_activo','');
 
 /* Estado del tiempo (selección múltiple) */
-$('#wx').innerHTML=WX.map(w=>`<label><input type="checkbox" value="${w}">${w}</label>`).join('');
+const chip=w=>`<label><input type="checkbox" value="${esc(w)}">${esc(w)}</label>`;
+const pintarWx=(extra=[])=>{const marc=$('#wx').innerHTML?wxGet():'';
+ const filas=LISTAS.tiempo.map(f=>[0,1,2,3].map(i=>String(f[i]||'').trim()));const hay=new Set(filas.flat().filter(Boolean));
+ const ex=[...new Set(extra.filter(x=>x&&!hay.has(x)))];
+ $('#wx').innerHTML=filas.map(f=>f.map(w=>w?chip(w):'<span></span>').join('')).join('')+ex.map(chip).join('');
+ if(marc)wxSet(marc,false)};
+const optTipo=v=>{const sel=F.tipo,cur=v!==undefined?v:sel.value;const L=LISTAS.pernocta.slice();if(cur&&!L.includes(cur))L.push(cur);
+ sel.innerHTML='<option value="">— Sin pernocta —</option>'+L.map(x=>`<option>${esc(x)}</option>`).join('');sel.value=cur||''};
+const aplicarListas=()=>{const t=F.tipo.value;optTipo(t);pintarWx()};
 const wxGet=()=>[...$('#wx').querySelectorAll('input:checked')].map(x=>x.value).join(', ');
-const wxSet=s=>{const v=String(s||'').split(',').map(x=>WXALT[x.trim()]||x.trim());$('#wx').querySelectorAll('input').forEach(i=>i.checked=v.includes(i.value))};
+const wxSet=(s,repintar=true)=>{const v=String(s||'').split(',').map(x=>WXALT[x.trim()]||x.trim()).filter(Boolean);
+ if(repintar){const hay=new Set([...$('#wx').querySelectorAll('input')].map(i=>i.value));if(v.some(x=>!hay.has(x))||$('#wx').querySelectorAll('label').length>LISTAS.tiempo.flat().filter(x=>String(x||'').trim()).length)pintarWx(v)}$('#wx').querySelectorAll('input').forEach(i=>i.checked=v.includes(i.value))};
+pintarWx();optTipo('');
 
 /* Estrellas */
 const S=$('#stars');
@@ -721,7 +737,7 @@ async function completar(){
 }
 
 /* Tiempo del día (Open-Meteo) */
-const WMO=c=>c<=1?'Soleado':c===2?'Gris':c===3?'Nublado':(c===45||c===48)?'Niebla':(c>=71&&c<=77)||c===85||c===86?'Nieve':(c===96||c===99)?'Lluvia, Granizo':c>=95?'Lluvia':(c>=51&&c<=67)||(c>=80&&c<=82)?'Lluvia':'';
+const WMO=c=>c<=1?'Soleado':c===2?'Gris':c===3?'Nublado':(c===45||c===48)?'Niebla':(c>=71&&c<=77)||c===85||c===86?'Nieve':(c===96||c===99)?'Tormenta, Granizo':c>=95?'Tormenta':(c>=51&&c<=67)||(c>=80&&c<=82)?'Lluvia':'';
 const RACHA=50;/* km/h: a partir de aquí se marca Viento */
 const ventoso=D=>{const g=D&&D.wind_gusts_10m_max?D.wind_gusts_10m_max[0]:null;return g!=null&&isFinite(g)&&g>=RACHA?Math.round(g):0};
 const conViento=(t,D)=>{const v=String(t||'').split(',').map(x=>x.trim()).filter(Boolean);if(ventoso(D)&&!v.includes('Viento'))v.push('Viento');return v.join(', ')};
@@ -797,7 +813,7 @@ const read=()=>{
  o.concOtros=GN.map(n=>o['gc'+n]).filter(Boolean).join(', ');
  o.tiempo=wxGet();o.val=rating||'';return o;
 };
-const fill=e=>{
+const fill=e=>{optTipo(e.tipo||'');
  for(const el of F.elements){if(!el.name)continue;
   if(el.type==='checkbox'){el.checked=!!e[el.name];continue}
   let v=e[el.name];v=v==null?'':(typeof v==='number'&&!['kmIni','kmFin','alt','altO','lat','lon','latO','lonO'].includes(el.name)?String(v).replace('.',','):v);
@@ -1025,6 +1041,7 @@ async function sync(){
   for(const [id,e] of items)if(!rem.has(id)&&!bor.has(id)){rem.set(id,e);encolar({action:'set',entry:e});resubidas++}
   items=rem;sincIds=new Set(j.items.map(e=>e.id));LS.set('bit_sinc',[...sincIds]);saveLocal();
   if(Array.isArray(j.viajes))viajes=j.viajes.slice();
+  if(listasOk(j.listas)&&JSON.stringify(j.listas)!==JSON.stringify(LISTAS)){LISTAS=j.listas;LS.set('bit_listas',LISTAS);aplicarListas()}
   migrar();guardarViajes();render();
   if(resubidas)msg.textContent='En la hoja faltaban '+resubidas+' etapa(s) que tiene este dispositivo: se vuelven a subir. (Para borrar etapas, hazlo desde la app.)';
   if(cola.length){setTimeout(sync,500)}

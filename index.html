@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Bitácora de la autocaravana
-  VERSION = "v21"
+  VERSION = "v22"
   v1  Versión dentro de Claude: formulario, diario, totales, CSV.
   v2  Coordenadas en latitud/longitud decimal, pegar coordenadas o enlaces de mapa.
   v3  App independiente (GitHub Pages): icono, sin conexión, GPS, Google Sheets, CSV, tiempo de Open-Meteo.
@@ -18,6 +18,12 @@
   v7  Sección Visitas (líneas de texto que se añaden solas, hasta 6). Quitado el botón Vaciar.
   v8  Dos temperaturas por momento: °C mío (a mano) y °C web (Open-Meteo ajustado a la altura, editable).
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
+  v22 Diseño: sin título grande ni "Viaje:" repetido; "Etapa nº N · en curso" en la cabecera naranja; panel de nueva
+      etapa en una línea; + Viaje a la altura del selector; fecha sin salirse; día sin negrita.
+      Tiempo registrado en 4 columnas: Soleado, Gris, Nublado, Niebla / Lluvia, Nieve, Granizo, Viento /
+      Calor, Calor +, Frío, Frío + ("Poco nuboso" pasa a "Gris"). Lluvia l/m². Guardar responde "✓ Guardado".
+      Salida de / Llegada a escritos a mano: al localizarlos se añade la provincia, p. ej. "Kirkenes (Finnmark)".
+  v22 Intro pasa al campo siguiente (no guarda); la hora salta sola al °C al escribir 4 cifras (0730) o hh:mm.
   v21 Tiempo del día en dos líneas: real (Temp., Mín., Máx., Lluvia) y ≈ previsión atenuada debajo. En fecha
       futura se guarda la previsión; cuando pasa el día se rellena lo real y la previsión se conserva.
       Botón ± en los campos de temperatura real y web (no en previsión) (el teclado decimal del iPhone no tiene "-").
@@ -189,7 +195,19 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
 .panel{margin-bottom:12px}
 .dup{color:var(--hot);font-weight:800}
 .eHead{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:15px;margin:2px 0 6px}
-.dia{min-height:40px;margin-top:2px;display:flex;align-items:center;font-weight:700;text-transform:capitalize}
+.dia{min-height:40px;margin-top:2px;display:flex;align-items:center;font-weight:400;text-transform:capitalize;padding-left:4px}
+select{height:40px}
+.vbar select{height:42px}.vbar .btn{height:42px;min-height:0}
+input[type=date]{min-width:0;max-width:100%;-webkit-appearance:none;appearance:none;text-align:left}
+input[type=date]::-webkit-date-and-time-value{text-align:left}
+.eLine{display:flex;align-items:center;gap:6px}
+.eLine>span{font-size:12px;color:var(--mute);font-weight:600;width:50px;line-height:1.15}
+.eLine input{width:0;min-width:0;flex:1 1 0;margin:0;padding:5px 6px;font-size:15px}.eLine .btn{flex:none}
+.eLine .btn{font-size:15px;min-height:40px;padding:0 10px}
+#wx{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+#wx label{padding:0 6px!important;min-height:32px!important;font-size:13px!important;gap:4px!important;border-radius:8px!important;white-space:nowrap;overflow:hidden}
+#wx input{width:15px!important;height:15px!important;flex:none}
+.btn.hecho{background:#2e9d5b!important;border-color:#2e9d5b!important;color:#fff!important}
 #sinEtapa{padding:14px}
 </style>
 <section class="vbar">
@@ -204,19 +222,18 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
  <p class="small" id="vMsg"></p>
 </div>
 <div class="box panel" id="ePanel" hidden>
- <label>Fecha de la nueva etapa<input type="date" id="eFecha"></label>
- <div class="acts"><button class="btn pri" id="eCrear" type="button">Crear etapa</button><button class="btn" id="eCanc" type="button">Cancelar</button></div>
+ <div class="eLine"><span>Fecha nueva etapa</span><input type="date" id="eFecha"><button class="btn pri" id="eCrear" type="button">Crear</button><button class="btn" id="eCanc" type="button">Cancelar</button></div>
  <p class="small" id="eMsg"></p>
 </div>
 <div class="grid">
 <div>
 <p class="empty box" id="sinEtapa" hidden>No hay ninguna etapa abierta. Pulsa <b>+ Nueva etapa</b> o abre una del diario.</p>
 <form id="f" autocomplete="off">
- <div class="top"><h2 id="fT">Nueva etapa</h2><span class="badge" id="bdg" hidden>En curso</span></div>
+ <div class="top" hidden><h2 id="fT">Nueva etapa</h2><span class="badge" id="bdg" hidden>En curso</span></div>
  <input name="viaje" hidden>
 
- <details class="sec" open><summary>Etapa</summary>
-  <div class="eHead"><span>Viaje: <b id="fViaje">–</b></span><span>Etapa nº <b id="fNum">–</b></span></div>
+ <details class="sec" open><summary>Etapa nº&nbsp;<span id="fNum">–</span>&nbsp;<span id="fEst" style="font-weight:600"></span></summary>
+  <span id="fViaje" hidden>–</span>
   <div class="row" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr)">
    <label>Fecha<input type="date" name="fecha" required></label>
    <div><label>Día</label><div class="dia" id="fDia">–</div></div>
@@ -331,13 +348,13 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
    <label>Temp. °C<input name="temp" inputmode="decimal" autocapitalize="off"></label>
    <label>Mín. °C<input name="tMin" inputmode="decimal" autocapitalize="off"></label>
    <label>Máx. °C<input name="tMax" inputmode="decimal" autocapitalize="off"></label>
-   <label>Lluvia mm<input name="lluvia" inputmode="decimal"></label>
+   <label>Lluvia l/m²<input name="lluvia" inputmode="decimal"></label>
   </div>
   <div class="row r4 prevRow">
    <label>≈ prev<input class="prev" name="pTemp" inputmode="decimal" autocapitalize="off"></label>
    <label>≈ mín<input class="prev" name="pMin" inputmode="decimal" autocapitalize="off"></label>
    <label>≈ máx<input class="prev" name="pMax" inputmode="decimal" autocapitalize="off"></label>
-   <label>≈ lluvia<input class="prev" name="pLluvia" inputmode="decimal"></label>
+   <label>≈ l/m²<input class="prev" name="pLluvia" inputmode="decimal"></label>
   </div>
   <p class="calc prevTxt">≈ Estado previsto: <span id="pTxt">–</span></p>
   <input name="pTiempo" hidden>
@@ -382,7 +399,7 @@ details.box>summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;
 <button type="button" id="pm" hidden tabindex="-1">±</button>
 <script>
 {
-const VERSION="v21";
+const VERSION="v22";
 const SCRIPT_MIN=21; /* versión mínima de Codigo_vNN.gs que necesita esta app */
 const $=s=>document.querySelector(s);
 const F=$('#f'),L=$('#L'),msg=$('#msg'),st=$('#st');
@@ -407,7 +424,8 @@ const fechaISO=v=>{const s=String(v??'').trim();if(!s)return '';let m,y,mo,d;
  return y+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0')};
 const dec=v=>String(Math.round(v*10)/10).replace('.',',');
 const nid=()=>'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-const WX=['Soleado','Poco nuboso','Nublado','Niebla','Lluvia','Nieve','Tormenta','Viento','Calor','Frío'];
+const WX=['Soleado','Gris','Nublado','Niebla','Lluvia','Nieve','Granizo','Viento','Calor','Calor +','Frío','Frío +'];
+const WXALT={'Poco nuboso':'Gris','Tormenta':'Lluvia'};/* valores antiguos */
 const MOM=[['Arr','Arriba'],['Sal','Salida'],['Lle','Llegada'],['Fin','Final']];
 const NUMK=['kmIni','kmFin','tArr','tSal','tLle','tFin','litros','cComb','aguaL','cPeaje','cParking','cOtros','gi1','gi2','gi3','gi4','temp','tMin','tMax','lluvia','val','cPern','lat','lon','alt','latO','lonO','altO','wArr','wSal','wLle','wFin','pArr','pSal','pLle','pFin','pTemp','pMin','pMax','pLluvia'];
 const COLS=[['id','ID'],['estado','Estado'],['fecha','Fecha'],['hArr','Hora arriba'],['tArr','°C mío arriba'],['hSal','Hora salida'],['tSal','°C mío salida'],
@@ -431,7 +449,7 @@ let viajes=LS.get('bit_viajes',[]),activo=LS.get('bit_activo','');
 /* Estado del tiempo (selección múltiple) */
 $('#wx').innerHTML=WX.map(w=>`<label><input type="checkbox" value="${w}">${w}</label>`).join('');
 const wxGet=()=>[...$('#wx').querySelectorAll('input:checked')].map(x=>x.value).join(', ');
-const wxSet=s=>{const v=String(s||'').split(',').map(x=>x.trim());$('#wx').querySelectorAll('input').forEach(i=>i.checked=v.includes(i.value))};
+const wxSet=s=>{const v=String(s||'').split(',').map(x=>WXALT[x.trim()]||x.trim());$('#wx').querySelectorAll('input').forEach(i=>i.checked=v.includes(i.value))};
 
 /* Estrellas */
 const S=$('#stars');
@@ -575,18 +593,19 @@ async function buscarNombre(nombre){
   prov:A.province||A.state_district||A.county||A.state||'',pais:A.country||''};
 }
 async function nombreCambiado(salida){
- const campo=salida?F.origen:F.destino,nom=campo.value.trim();if(!nom)return;
+ const campo=salida?F.origen:F.destino,txt=campo.value.trim(),nom=txt.replace(/\s*\([^)]*\)\s*$/,'').trim();if(!nom)return;
  const out=salida?$('#geoO'):$('#geo');
  const fLat=salida?F.latO:F.lat,fLon=salida?F.lonO:F.lon;
  out.textContent='Buscando «'+nom+'»…';
  let P;try{P=await buscarNombre(nom)}catch(e){out.textContent='Sin conexión: no se pudo buscar «'+nom+'». Pon las coordenadas a mano o con el GPS.';return}
- if(campo.value.trim()!==nom)return;
+ if(campo.value.trim()!==txt)return;
+ const conProv=()=>{const d=P.prov||P.pais;if(d&&txt===nom&&!nom.toLowerCase().includes(d.toLowerCase()))campo.value=nom+' ('+d+')'};
  if(!P){out.textContent='No encuentro «'+nom+'». Revisa el nombre o pon las coordenadas a mano.';return}
  const a0=num(fLat.value),b0=num(fLon.value);
  if(okGeo(a0,b0)&&fLat.value&&fLon.value&&distKm(a0,b0,P.lat,P.lon)<15){
   if(salida)geoOLive();else geoLive();
-  out.insertAdjacentText('beforeend',' · «'+nom+'» está a menos de 15 km: se conservan las coordenadas.');return}
- fLat.value=P.lat.toFixed(5);fLon.value=P.lon.toFixed(5);
+  out.insertAdjacentText('beforeend',' · «'+nom+'» está a menos de 15 km: se conservan las coordenadas.');conProv();borrador();return}
+ conProv();fLat.value=P.lat.toFixed(5);fLon.value=P.lon.toFixed(5);
  if(salida){F.altO.value='';ultCoordO='';await alCambiarCoordO(false)}
  else{F.alt.value='';F.sitio.value='';F.ciudad.value=P.ciudad;F.prov.value=P.prov;F.pais.value=P.pais;ultCoord=num(F.lat.value).toFixed(4)+','+num(F.lon.value).toFixed(4);
   geoLive();altura(P.lat,P.lon);meteo(true);tempsAuto(['Lle','Fin'])}
@@ -702,7 +721,7 @@ async function completar(){
 }
 
 /* Tiempo del día (Open-Meteo) */
-const WMO=c=>c<=1?'Soleado':c===2?'Poco nuboso':c===3?'Nublado':(c===45||c===48)?'Niebla':(c>=71&&c<=77)||c===85||c===86?'Nieve':c>=95?'Tormenta':(c>=51&&c<=67)||(c>=80&&c<=82)?'Lluvia':'';
+const WMO=c=>c<=1?'Soleado':c===2?'Gris':c===3?'Nublado':(c===45||c===48)?'Niebla':(c>=71&&c<=77)||c===85||c===86?'Nieve':(c===96||c===99)?'Lluvia, Granizo':c>=95?'Lluvia':(c>=51&&c<=67)||(c>=80&&c<=82)?'Lluvia':'';
 const RACHA=50;/* km/h: a partir de aquí se marca Viento */
 const ventoso=D=>{const g=D&&D.wind_gusts_10m_max?D.wind_gusts_10m_max[0]:null;return g!=null&&isFinite(g)&&g>=RACHA?Math.round(g):0};
 const conViento=(t,D)=>{const v=String(t||'').split(',').map(x=>x.trim()).filter(Boolean);if(ventoso(D)&&!v.includes('Viento'))v.push('Viento');return v.join(', ')};
@@ -746,7 +765,7 @@ async function meteo(force){
   const rch=ventoso(D),vt=rch?' Rachas de hasta '+rch+' km/h.':'';
   if(futuro){if(force||!F.pTiempo.value)F.pTiempo.value=conViento(w,D);pintarPrev();
    metMsg('≈ Previsión del '+fFecha(f)+' guardada en la línea atenuada.'+vt+' Cuando pase el día se rellenará la línea real.');return}
-  if(force||!wxGet()){if(w){const c=$('#wx').querySelector(`input[value="${w}"]`);if(c)c.checked=true}if(rch){const c=$('#wx').querySelector('input[value="Viento"]');if(c)c.checked=true}}
+  if(force||!wxGet()){if(w)w.split(', ').forEach(x=>{const c=$('#wx').querySelector(`input[value="${x}"]`);if(c)c.checked=true});if(rch){const c=$('#wx').querySelector('input[value="Viento"]');if(c)c.checked=true}}
   if(!F.alt.value&&isFinite(j.elevation))F.alt.value=Math.round(j.elevation);
   metMsg('Tiempo del '+fFecha(f)+(j.current?' (ahora)':'')+' según Open-Meteo.'+vt+' Puedes cambiarlo a mano.');
  }catch(e){metMsg(navigator.onLine?'No se pudo traer el tiempo ('+e.message+'). Rellénalo a mano.':'Sin conexión: rellena el tiempo a mano.')}
@@ -800,7 +819,7 @@ const cabecera=()=>{
  const nueva=!editing;
  pintarEtapa();
  $('#fT').textContent=nueva?'Nueva etapa':(estado==='curso'?'Etapa en curso':'Editando etapa');
- $('#bdg').hidden=estado!=='curso'||nueva;
+ $('#bdg').hidden=estado!=='curso'||nueva;$('#fEst').textContent=nueva?'· nueva':(estado==='curso'?'· en curso':'· cerrada');
  $('#close').textContent=estado==='curso'?'Cerrar etapa':'Terminar edición';
 };
 /* Cierra el formulario (no borra nada guardado) */
@@ -1039,8 +1058,17 @@ const guardar=cerrar=>{
  else{editing=o.id;estado=o.estado;cabecera();msg.textContent='Guardado a las '+hora()+'.'}
  sync();return true;
 };
-F.addEventListener('submit',e=>{e.preventDefault();guardar(false)});
-$('#close').addEventListener('click',()=>guardar(true));
+const hecho=(b,r)=>{if(!r)return;const t=b.textContent;b.textContent='✓ Guardado'+(cfg.url&&navigator.onLine?'':' (se enviará luego)');b.classList.add('hecho');b.disabled=true;
+ setTimeout(()=>{b.textContent=b.id==='close'?(estado==='curso'?'Cerrar etapa':'Terminar edición'):t;b.classList.remove('hecho');b.disabled=false},1500)};
+F.addEventListener('submit',e=>{e.preventDefault();if(e.submitter&&e.submitter.id==='save')hecho($('#save'),guardar(false))});/* Intro no guarda: solo el botón */
+/* Saltar al campo siguiente: Intro (A) y hora completa (B) */
+const campos=()=>[...F.querySelectorAll('input,select,textarea')].filter(x=>!x.disabled&&!x.readOnly&&!x.hidden&&x.type!=='hidden'&&x.type!=='checkbox'&&x.type!=='radio'&&x.offsetParent!==null);
+const siguiente=el=>{const L=campos(),i=L.indexOf(el);if(i>=0&&i<L.length-1){L[i+1].focus();try{L[i+1].select&&L[i+1].type!=='date'&&L[i+1].select()}catch(e){}}else el.blur()};
+F.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing)return;const t=e.target;if(t.tagName==='TEXTAREA'||t.tagName==='BUTTON')return;e.preventDefault();siguiente(t)});
+F.addEventListener('input',e=>{const t=e.target;if(!t.classList.contains('hora')||e.inputType&&e.inputType.startsWith('delete'))return;
+ const v=t.value.trim();if((/^\d{4}$/.test(v)||/^\d{1,2}[:.h]\d{2}$/.test(v))&&normHora(v))siguiente(t)});
+F.querySelectorAll('input:not([type=checkbox]):not([type=radio]),select').forEach(x=>x.setAttribute('enterkeyhint','next'));
+$('#close').addEventListener('click',()=>hecho($('#close'),guardar(true)));
 L.addEventListener('click',ev=>{
  const b=ev.target.closest('button');if(!b)return;const id=b.dataset.id;
   if(b.classList.contains('ed')){const e=items.get(id);if(!e)return;if(editing!==id)guardarBorr();abrir(e);F.scrollIntoView({behavior:'smooth'});return}

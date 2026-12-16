@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Bitácora de la autocaravana
-  VERSION = "v24"
+  VERSION = "v25"
   v1  Versión dentro de Claude: formulario, diario, totales, CSV.
   v2  Coordenadas en latitud/longitud decimal, pegar coordenadas o enlaces de mapa.
   v3  App independiente (GitHub Pages): icono, sin conexión, GPS, Google Sheets, CSV, tiempo de Open-Meteo.
@@ -18,6 +18,11 @@
   v7  Sección Visitas (líneas de texto que se añaden solas, hasta 6). Quitado el botón Vaciar.
   v8  Dos temperaturas por momento: °C mío (a mano) y °C web (Open-Meteo ajustado a la altura, editable).
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
+  v25 Cambios sin guardar: los de menos de 2 h se recuperan solos; los más viejos no, se ve lo guardado con aviso
+      Recuperar / Descartar. Si la etapa se borró en otro dispositivo, el borrador se tira.
+      Botón "Descartar" (dos toques) vuelve a lo último guardado. Al cambiar de etapa solo se guardan cambios reales.
+      Avisos en rojo (no bloquean): nombre de Llegada a / Salida de a más de 50 km de sus coordenadas,
+      Mín. mayor que Máx., km de la etapa negativos o de más de 1000. Usa Codigo_v24.gs.
   v24 Nueva etapa en una línea fija bajo el viaje (sin + Nueva etapa ni Cancelar); fecha repetida en rojo al momento.
       "Llegada y pernocta": Llegada a arriba, luego ubicación (GPS, Elegir en el mapa, pegar), datos del sitio
       (Calle / paraje, Ciudad, Provincia, País) y la pernocta (Tipo, Nombre del sitio, Coste). Línea "📍" con el
@@ -221,6 +226,11 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 #wx>span{min-height:0}
 .btn.hecho{background:#2e9d5b!important;border-color:#2e9d5b!important;color:#fff!important}
 #sinEtapa{padding:14px}
+.ban{background:#fff3c4;color:#5a4500;border:1px solid #e8c84a;border-radius:10px;padding:8px 10px;margin:0 0 8px;font-size:13px}
+.ban .btn{min-height:34px;margin:6px 6px 0 0;font-size:14px}
+input.mal{border-color:#d33!important;box-shadow:0 0 0 2px rgba(221,51,51,.2)!important}
+.aviso{color:#d33;font-size:12px;font-weight:600;margin:2px 0}
+#desc.seguro{background:#d33!important;color:#fff!important;border-color:#d33!important}
 #ePanel{padding:8px 12px}
 .eLine>span{width:auto!important;white-space:nowrap}
 input.dup{border-color:#d33!important;box-shadow:0 0 0 2px rgba(221,51,51,.25)!important}
@@ -265,6 +275,7 @@ input.provi{color:var(--mute)!important;font-style:italic;opacity:.75}
 <div>
 <p class="empty box" id="sinEtapa" hidden>No hay ninguna etapa abierta. Crea una arriba (<b>Nueva etapa › Crear</b>) o abre una del diario.</p>
 <form id="f" autocomplete="off">
+ <div class="ban" id="bBan" hidden><span id="bTxt"></span><br><button class="btn" type="button" id="bRec">Recuperar cambios</button><button class="btn" type="button" id="bDes">Descartarlos</button></div>
  <div class="top" hidden><h2 id="fT">Nueva etapa</h2><span class="badge" id="bdg" hidden>En curso</span></div>
  <input name="viaje" hidden>
 
@@ -285,6 +296,7 @@ input.provi{color:var(--mute)!important;font-style:italic;opacity:.75}
   </div>
   <div class="acts" style="margin-top:4px"><button class="btn" type="button" id="mapO">Elegir salida en el mapa</button></div>
   <p class="src" id="srcO"></p>
+  <p class="aviso" id="avO"></p>
   <p class="calc" id="geoO"></p>
   <div class="mom momh"><span></span><span>Hora</span><span>°C mío</span><span>°C web</span><span>≈ prev</span></div>
   <div class="mom"><span>Arriba</span><input class="hora" name="hArr" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tArr" inputmode="decimal" autocapitalize="off"><input class="web" name="wArr" inputmode="decimal" autocapitalize="off"><input class="prev" name="pArr" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
@@ -343,7 +355,7 @@ input.provi{color:var(--mute)!important;font-style:italic;opacity:.75}
    <label class="w2">Llegada a<input name="destino" placeholder="ej. Kirkenes"></label>
    <label>Km llegada<input name="kmFin" inputmode="numeric"></label>
   </div>
-  <p class="calc">Recorridos: <b id="kmR">–</b></p>
+  <p class="calc">Recorridos: <b id="kmR">–</b> <span class="aviso" id="avKm"></span></p>
   <div class="mom momh"><span></span><span>Hora</span><span>°C mío</span><span>°C web</span><span>≈ prev</span></div>
   <div class="mom"><span>Llegada</span><input class="hora" name="hLle" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tLle" inputmode="decimal" autocapitalize="off"><input class="web" name="wLle" inputmode="decimal" autocapitalize="off"><input class="prev" name="pLle" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
   <div class="mom"><span>Final</span><input class="hora" name="hFin" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tFin" inputmode="decimal" autocapitalize="off"><input class="web" name="wFin" inputmode="decimal" autocapitalize="off"><input class="prev" name="pFin" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
@@ -356,6 +368,7 @@ input.provi{color:var(--mute)!important;font-style:italic;opacity:.75}
    <label>Altura m<input name="alt" inputmode="numeric"></label>
   </div>
   <p class="src" id="srcL"></p>
+  <p class="aviso" id="avL"></p>
   <p class="calc" id="geo">Oeste y Sur llevan signo menos.</p>
   <div class="row r1">
    <label>Calle / paraje<input name="sitio"></label>
@@ -395,6 +408,7 @@ input.provi{color:var(--mute)!important;font-style:italic;opacity:.75}
  </details>
 
  <div class="acts bar">
+  <button class="btn" id="desc" type="button" hidden>Descartar</button>
   <button class="btn" id="save" type="submit">Guardar</button>
   <button class="btn pri" id="close" type="button">Cerrar etapa</button>
  </div>
@@ -436,7 +450,7 @@ input.provi{color:var(--mute)!important;font-style:italic;opacity:.75}
 </div></div>
 <script>
 {
-const VERSION="v24";
+const VERSION="v25";
 const SCRIPT_MIN=24; /* versión mínima de Codigo_vNN.gs que necesita esta app */
 const $=s=>document.querySelector(s);
 const F=$('#f'),L=$('#L'),msg=$('#msg'),st=$('#st');
@@ -518,6 +532,8 @@ const live=()=>{
  lines();
  const a=num(F.kmIni.value),b=num(F.kmFin.value);
  $('#kmR').textContent=(b>a&&a>0)?(b-a).toLocaleString('es-ES')+' km':'–';
+ {const malo=a>0&&b>0&&(b<a||b-a>1000);F.kmFin.classList.toggle('mal',malo);
+  $('#avKm').textContent=!(a>0&&b>0)?'':b<a?'⚠ Km llegada menor que Km salida':b-a>1000?'⚠ Más de 1000 km en un día':''}
  const l=num(F.litros.value),c=num(F.cComb.value);
  $('#pL').textContent=(l>0&&c>0)?(c/l).toFixed(3).replace('.',',')+' €/l':'–';
 };
@@ -655,7 +671,7 @@ async function buscarNombre(nombre,pais){
  if(!j)j=await q1(nombre);if(!j)return null;
  const x=j[0],A=x.address||{};
  return {lat:+x.lat,lon:+x.lon,nombre:x.display_name||nombre,ciudad:A.city||A.town||A.village||A.municipality||A.hamlet||x.name||'',
-  prov:A.province||A.state_district||A.county||A.state||'',pais:A.country||''};
+  prov:A.province||A.state_district||A.county||A.state||'',pais:A.country||'',esLugar:['place','boundary'].includes(x.category||x.class)};
 }
 async function nombreCambiado(salida){
  const campo=salida?F.origen:F.destino,txt=campo.value.trim(),nom=txt.replace(/\s*\([^)]*\)\s*$/,'').trim();if(!nom)return;
@@ -914,15 +930,20 @@ const cabecera=()=>{
 /* Cierra el formulario (no borra nada guardado) */
 const reset=()=>{
  sucio=false;F.reset();autoOff();editing=null;estado='curso';rating=0;paint();wxSet('');
- live();geoLive();geoOLive();pintarPrev();cabecera();LS.del('bit_borr');verForm(false);
+ live();geoLive();geoOLive();pintarPrev();cabecera();LS.del('bit_borr');verForm(false);$('#bBan').hidden=true;pintarSucio();
  metMsg('Con la fecha y la ubicación del destino (Open-Meteo). Editable a mano.');
 };
 let abriendo=false;
-const abrir=e=>{const bb=LS.get('bit_borr',null);if(bb&&bb.id!==e.id)LS.del('bit_borr');sucio=false;abriendo=true;F.reset();autoOff();editing=e.id;estado=e.estado==='curso'?'curso':'cerrada';fill(e);geoOLive();if(estado==='curso'){prefill();live();tempsAuto()}cabecera();verForm(true);setTimeout(()=>{abriendo=false},50)};
+const abrir=e=>{const bb=LS.get('bit_borr',null);if(bb&&bb.id!==e.id){LS.del('bit_borr');$('#bBan').hidden=true}sucio=false;abriendo=true;F.reset();autoOff();editing=e.id;estado=e.estado==='curso'?'curso':'cerrada';fill(e);geoOLive();if(estado==='curso'){prefill();live();tempsAuto()}cabecera();verForm(true);pintarSucio();avisos();setTimeout(()=>{abriendo=false},50)};
 
 /* Borrador automático: lo escrito no se pierde aunque cierres la app */
 let tB,sucio=false;
-function borrador(marcar=true){if(marcar)sucio=true;clearTimeout(tB);tB=setTimeout(()=>LS.set('bit_borr',{id:editing,estado,o:read()}),400)}
+function borrador(marcar=true){if(marcar){sucio=true;$('#bBan').hidden=true;pintarSucio()}else if(!sucio)return;/* lo automático solo no crea borrador */clearTimeout(tB);tB=setTimeout(()=>LS.set('bit_borr',{id:editing,estado,o:read(),t:Date.now()}),400)}
+const pintarSucio=()=>{const d=$('#desc');d.hidden=!(sucio&&editing);d.classList.remove('seguro');d.textContent='Descartar'};
+let tDes;
+$('#desc').addEventListener('click',()=>{const d=$('#desc');
+ if(!d.classList.contains('seguro')){d.classList.add('seguro');d.textContent='¿Seguro?';clearTimeout(tDes);tDes=setTimeout(pintarSucio,3000);return}
+ const e=items.get(editing);clearTimeout(tB);LS.del('bit_borr');sucio=false;if(e)abrir(e);pintarSucio();msg.textContent='Cambios descartados: se ve lo último guardado.'});
 F.addEventListener('input',()=>{sucio=true;live();borrador()});
 F.addEventListener('change',borrador);
 
@@ -1046,7 +1067,27 @@ $('#mOk').addEventListener('click',async()=>{if(!MAPA.pin)return;const [a,b]=MAP
   F.prov.classList.remove('provi');F.pais.classList.remove('provi');provMarcar();nominatim(F.lat.value,F.lon.value);altura(a,b);meteo(false);tempsAuto(['Lle','Fin'])}
  borrador()});
 $('#mapL').addEventListener('click',()=>abrirMapa(false));$('#mapO').addEventListener('click',()=>abrirMapa(true));
-const guardarBorr=()=>{if(editing&&LS.get('bit_borr',null))guardar(false)};
+/* ---------- Avisos (no bloquean) ---------- */
+const PARES=[['tMin','tMax'],['pMin','pMax'],['exMin','exMax'],['inMin','inMax']];
+const minMax=()=>{for(const [a,b] of PARES){const x=num(F[a].value),y=num(F[b].value),m=F[a].value!==''&&F[b].value!==''&&isFinite(x)&&isFinite(y)&&x>y;
+ F[a].classList.toggle('mal',m);F[b].classList.toggle('mal',m);F[a].title=F[b].title=m?'Mín. mayor que Máx.':''}};
+PARES.flat().forEach(k=>F[k].addEventListener('input',minMax));
+const nomGeo=async n=>{const C=LS.get('bit_geonom',{});if(n in C)return C[n];let P=null;try{P=await buscarNombre(n,F.pais.value.trim())}catch(e){return undefined}
+ C[n]=P&&P.esLugar?[P.lat,P.lon]:null;/* solo nombres de población, isla, región…: «Garaje» no cuenta */const k=Object.keys(C);if(k.length>200)delete C[k[0]];LS.set('bit_geonom',C);return C[n]};
+const lejos=async salida=>{const out=$(salida?'#avO':'#avL'),id=editing;
+ const n=(salida?F.origen:F.destino).value.trim().replace(/\s*\([^)]*\)\s*$/,''),la=num((salida?F.latO:F.lat).value),lo=num((salida?F.lonO:F.lon).value);
+ if(!n||!okGeo(la,lo)||!(salida?F.latO:F.lat).value){out.textContent='';return}
+ const g=await nomGeo(n);if(id!==editing)return;
+ const la2=num((salida?F.latO:F.lat).value),lo2=num((salida?F.lonO:F.lon).value);
+ if(!g||!okGeo(la2,lo2)){out.textContent='';return}
+ const d=distKm(g[0],g[1],la2,lo2);
+ out.textContent=d>50?'⚠ «'+n+'» está a '+Math.round(d).toLocaleString('es-ES')+' km de estas coordenadas. Revisa el nombre o las coordenadas.':''};
+let tAv;const avisos=()=>{minMax();clearTimeout(tAv);tAv=setTimeout(()=>{lejos(false);lejos(true)},700)};
+['destino','lat','lon'].forEach(k=>F[k].addEventListener('change',()=>{clearTimeout(tAv);tAv=setTimeout(()=>lejos(false),1500)}));
+['origen','latO','lonO'].forEach(k=>F[k].addEventListener('change',()=>{clearTimeout(tAv);tAv=setTimeout(()=>lejos(true),1500)}));
+setInterval(()=>{if(editing&&!$('#f').hidden){const a=$('#avL').dataset.k,b=F.lat.value+','+F.lon.value+','+F.destino.value,c=$('#avO').dataset.k,d=F.latO.value+','+F.lonO.value+','+F.origen.value;
+ if(a!==b){$('#avL').dataset.k=b;lejos(false)}if(c!==d){$('#avO').dataset.k=d;lejos(true)}}},3000);
+const guardarBorr=()=>{if(editing&&sucio&&LS.get('bit_borr',null))guardar(false)};
 
 /* Resumen y lista */
 const stats=()=>{
@@ -1200,7 +1241,7 @@ const guardar=cerrar=>{
  if(num(o.kmIni)&&num(o.kmFin)&&num(o.kmFin)<num(o.kmIni)){msg.textContent='Los km de llegada son menores que los de salida.';return false}
  if(has(o.lat)||has(o.lon)){if(!okGeo(num(o.lat),num(o.lon))){msg.textContent='Revisa las coordenadas.';return false}}
  o.id=editing||nid();o.estado=cerrar?'cerrada':estado;o.guardado=new Date().toISOString();
- items.set(o.id,o);encolar({action:'set',entry:o});saveLocal();render();LS.del('bit_borr');sucio=false;
+ items.set(o.id,o);encolar({action:'set',entry:o});saveLocal();render();LS.del('bit_borr');sucio=false;pintarSucio();$('#bBan').hidden=true;
  if(cerrar){reset();$('#sinEtapa').innerHTML='Etapa del '+esc(fFecha(o.fecha))+' cerrada. Pulsa <b>+ Nueva etapa</b> para la siguiente.'}
  else{editing=o.id;estado=o.estado;cabecera();msg.textContent='Guardado a las '+hora()+'.'}
  sync();return true;
@@ -1284,7 +1325,19 @@ migrar();
 if(!activo){const c=[...items.values()].filter(e=>e.estado==='curso').sort(ordenar).pop();activo=c?c.viaje:(listaViajes()[0]||'*');guardarViajes()}
 render();
 const B=LS.get('bit_borr',null);
-if(B&&B.o){F.reset();editing=B.id||null;estado=B.estado||'curso';fill(B.o);geoOLive();cabecera();verForm(true);sucio=true}
+const recuperar=B=>{F.reset();autoOff();editing=B.id||null;estado=B.estado||'curso';fill(B.o);geoOLive();live();cabecera();verForm(true);sucio=true;pintarSucio();avisos()};
+const distinto=(a,b)=>Object.keys({...a,...b}).some(k=>!['guardado','estado'].includes(k)&&String(a[k]??'').trim()!==String(b[k]??'').trim());
+if(B&&B.o&&B.id&&items.has(B.id)){const e=items.get(B.id);
+ if(!distinto(B.o,e)){LS.del('bit_borr');abrir(e)}
+ else if(B.t&&Date.now()-B.t<2*3600e3){abrir(e);recuperar(B);const t=new Date(B.t);
+  msg.textContent='Recuperado lo que escribiste a las '+t.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})+' sin guardar. Pulsa Guardar, o Descartar para volver a lo guardado.'}
+ else{abrir(e);const t=B.t?new Date(B.t):null;
+  $('#bTxt').textContent='Hay cambios sin guardar en esta etapa'+(t?' (del '+t.toLocaleDateString('es-ES')+' a las '+t.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})+')':'')+'. Ahora ves lo guardado.';
+  $('#bBan').hidden=false;
+  $('#bRec').onclick=()=>{$('#bBan').hidden=true;recuperar(B);msg.textContent='Cambios recuperados. Pulsa Guardar para conservarlos.'};
+  $('#bDes').onclick=()=>{$('#bBan').hidden=true;LS.del('bit_borr');msg.textContent='Cambios sin guardar descartados.'}}}
+else if(B&&B.o&&!B.id){recuperar(B)}
+else if(B){LS.del('bit_borr');const c=enCurso();if(c)abrir(c);else reset()}/* la etapa ya no existe: se borró en otro dispositivo */
 else{const c=enCurso();if(c)abrir(c);else reset()}
 sync();setTimeout(()=>{completar();tempsAuto()},1500);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});

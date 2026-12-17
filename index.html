@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Bitácora de la autocaravana
-  VERSION = "v28"
+  VERSION = "v29"
   v1  Versión dentro de Claude: formulario, diario, totales, CSV.
   v2  Coordenadas en latitud/longitud decimal, pegar coordenadas o enlaces de mapa.
   v3  App independiente (GitHub Pages): icono, sin conexión, GPS, Google Sheets, CSV, tiempo de Open-Meteo.
@@ -18,6 +18,9 @@
   v7  Sección Visitas (líneas de texto que se añaden solas, hasta 6). Quitado el botón Vaciar.
   v8  Dos temperaturas por momento: °C mío (a mano) y °C web (Open-Meteo ajustado a la altura, editable).
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
+  v29 Mientras hay una etapa en curso no aparece "Nueva etapa" (se cierra la etapa y se crea otra).
+      Al cerrar una etapa, aviso informativo con las etapas del viaje a las que les faltan datos mínimos
+      (Salida, Llegada, Pernocta, Temperaturas, Tiempo) y los días sin etapa. Usa Codigo_v28.gs.
   v28 Anchos medidos en cifras en cualquier aparato. Servicios en una línea. Salida: Lat, Lon, GPS y Elegir en una
       línea; llegada: botones y Lat/Lon/Alt. Sin "Pegar coordenadas": el buscador del mapa acepta coordenadas y
       enlaces. Gastos con 📍 y € de 4 cifras. Pernocta: 📍 con los sitios del tipo hasta 10 km. Mapa: piezas que no
@@ -255,6 +258,9 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 #wx>span{min-height:0}
 .btn.hecho{background:#2e9d5b!important;border-color:#2e9d5b!important;color:#fff!important}
 #sinEtapa{padding:14px}
+#incL{display:flex;flex-direction:column;gap:4px;margin:6px 0}
+#incL button{text-align:left;min-height:34px;font-size:13px;padding:4px 8px}
+#incL button.sin{font-style:italic}
 .ban{background:#fff3c4;color:#5a4500;border:1px solid #e8c84a;border-radius:10px;padding:8px 10px;margin:0 0 8px;font-size:13px}
 .ban .btn{min-height:34px;margin:6px 6px 0 0;font-size:14px}
 input.mal,input.dup,input.bad{border:2px solid #d33!important;box-shadow:0 0 0 2px rgba(221,51,51,.3)!important}
@@ -314,7 +320,8 @@ input.provi,select.provi{color:var(--mute)!important;font-style:italic;opacity:.
 </div>
 <div class="grid">
 <div>
-<p class="empty box" id="sinEtapa" hidden>No hay ninguna etapa abierta. Crea una arriba (<b>Nueva etapa › Crear</b>) o abre una del diario.</p>
+<div class="box ban" id="incBox" hidden><b>Etapas con datos incompletos</b> <span class="calc">(solo informativo)</span><div id="incL"></div><button class="btn" type="button" id="incX">Cerrar aviso</button></div>
+<p class="empty box" id="sinEtapa" hidden>No hay ninguna etapa en curso. Crea una arriba (<b>Nueva etapa › Crear</b>) o abre una del diario.</p>
 <form id="f" autocomplete="off">
  <div class="ban" id="bBan" hidden><span id="bTxt"></span><br><button class="btn" type="button" id="bRec">Recuperar cambios</button><button class="btn" type="button" id="bDes">Descartarlos</button></div>
  <div class="top" hidden><h2 id="fT">Nueva etapa</h2><span class="badge" id="bdg" hidden>En curso</span></div>
@@ -498,7 +505,7 @@ input.provi,select.provi{color:var(--mute)!important;font-style:italic;opacity:.
 </div></div>
 <script>
 {
-const VERSION="v28";
+const VERSION="v29";
 const SCRIPT_MIN=28; /* versión mínima de Codigo_vNN.gs que necesita esta app */
 const $=s=>document.querySelector(s);
 const F=$('#f'),L=$('#L'),msg=$('#msg'),st=$('#st');
@@ -1049,7 +1056,8 @@ const etapaDe=(viaje,fecha,excl)=>[...items.values()].find(e=>e.viaje===viaje&&e
 const sumaDia=(f,n)=>{const [y,m,d]=f.split('-').map(Number);const x=new Date(y,m-1,d+n);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
 /* Nueva etapa: línea fija bajo el viaje. Fecha propuesta: hoy o el día siguiente a la última etapa */
 let eUser=false;
-const propFecha=()=>{const ok=activo&&activo!=='*';$('#ePanel').hidden=!ok;if(!ok)return;
+const propFecha=()=>{const enCursoV=[...items.values()].some(e=>e.viaje===activo&&e.estado==='curso');
+ const ok=activo&&activo!=='*'&&!enCursoV;$('#ePanel').hidden=!ok;if(!ok)return;
  if(!eUser){let f=hoy();if(etapaDe(activo,f)){const ult=[...items.values()].filter(e=>e.viaje===activo&&e.fecha).map(e=>e.fecha).sort().pop();f=sumaDia(ult,1)}$('#eFecha').value=f}
  chkFecha()};
 const chkFecha=()=>{const f=$('#eFecha').value,ya=f&&etapaDe(activo,f),m=$('#eMsg');
@@ -1470,7 +1478,28 @@ F.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing)return;const 
 F.addEventListener('input',e=>{const t=e.target;if(!t.classList.contains('hora')||e.inputType&&e.inputType.startsWith('delete'))return;
  const v=t.value.trim();if((/^\d{4}$/.test(v)||/^\d{1,2}[:.h]\d{2}$/.test(v))&&normHora(v))siguiente(t)});
 F.querySelectorAll('input:not([type=checkbox]):not([type=radio]),select').forEach(x=>x.setAttribute('enterkeyhint','next'));
-$('#close').addEventListener('click',()=>hecho($('#close'),guardar(true)));
+/* Al cerrar: etapas del viaje con datos mínimos sin rellenar y días sin etapa (solo informativo) */
+const MINIMOS=[['Salida',e=>e.origen&&has(e.latO)&&has(e.lonO)],['Llegada',e=>e.destino&&has(e.lat)&&has(e.lon)&&has(e.kmFin)],['Pernocta',e=>!!e.tipo],
+ ['Temperaturas',e=>['Arr','Sal','Lle','Fin'].some(m=>has(e['t'+m])||has(e['w'+m]))],['Tiempo',e=>!!String(e.tiempo||'').trim()]];
+const aammdd=f=>f.slice(2).replace(/-/g,'');
+function incompletas(v){
+ const E=[...items.values()].filter(e=>e.viaje===v&&e.fecha).sort((a,b)=>a.fecha<b.fecha?-1:1);if(!E.length)return [];
+ const out=[],fechas=new Set(E.map(e=>e.fecha));
+ for(let f=E[0].fecha;f<=E[E.length-1].fecha;f=sumaDia(f,1)){
+  const es=E.filter(e=>e.fecha===f);
+  if(!es.length){out.push({f,sin:true});continue}
+  for(const e of es){const falta=MINIMOS.filter(([,ok])=>!ok(e)).map(([n])=>n);if(falta.length)out.push({f,e,falta})}}
+ return out}
+function mostrarIncompletas(v){const L=incompletas(v);if(!L.length){$('#incBox').hidden=true;return}
+ $('#incL').innerHTML=L.map((x,i)=>x.sin?`<button class="btn sin" type="button" data-i="${i}">Sin etapa · ${aammdd(x.f)} <small>— tocar para crearla</small></button>`
+  :`<button class="btn" type="button" data-i="${i}">Etapa ${esc(numEtapa(v,x.f,x.e.id))} · ${aammdd(x.f)} <small>— falta: ${esc(x.falta.join(', '))}</small></button>`).join('');
+ $('#incL').onclick=ev=>{const b=ev.target.closest('button');if(!b)return;const x=L[+b.dataset.i];$('#incBox').hidden=true;
+  if(x.sin){if([...items.values()].some(e=>e.viaje===v&&e.estado==='curso')){msg.textContent='Cierra antes la etapa en curso para crear la del '+fFecha(x.f)+'.';return}
+   $('#eFecha').value=x.f;eUser=true;chkFecha();$('#eCrear').click()}
+  else{if(editing!==x.e.id)guardarBorr();abrir(x.e)}};
+ $('#incBox').hidden=false;$('#incBox').scrollIntoView({block:'nearest'})}
+$('#incX').addEventListener('click',()=>{$('#incBox').hidden=true});
+$('#close').addEventListener('click',()=>{const v=F.viaje.value,r=guardar(true);hecho($('#close'),r);if(r)setTimeout(()=>mostrarIncompletas(v),50)});
 L.addEventListener('click',ev=>{
  const b=ev.target.closest('button');if(!b)return;const id=b.dataset.id;
   if(b.classList.contains('ed')){const e=items.get(id);if(!e)return;if(editing!==id)guardarBorr();abrir(e);F.scrollIntoView({behavior:'smooth'});return}

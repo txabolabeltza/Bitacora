@@ -18,6 +18,7 @@
   v7  Sección Visitas (líneas de texto que se añaden solas, hasta 6). Quitado el botón Vaciar.
   v8  Dos temperaturas por momento: °C mío (a mano) y °C web (Open-Meteo ajustado a la altura, editable).
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
+  v32 Prueba de orden: la sección roja Pernocta pasa a llamarse Final, con Pernocta primero, luego Ubicación y al final Llegada a, Km llegada y horas de llegada/final.
   v31 iPhone: la tecla azul «siguiente» del teclado pasa al campo siguiente aunque el corrector esté
       completando la palabra (antes cerraba el teclado). Usa Codigo_v28.gs.
   v30 La etapa en curso solo se abre sola al arrancar o al cambiar de viaje (no tras sincronizar). El aviso de
@@ -406,16 +407,20 @@ input.provi,select.provi{color:var(--mute)!important;font-style:italic;opacity:.
   <label style="margin-top:4px">Notas e incidencias<textarea name="notas" placeholder="Qué vimos, averías, recomendaciones…"></textarea></label>
  </details>
 
- <details class="sec" open><summary>Pernocta</summary>
-  <div class="lin lkm">
-   <label>Llegada a<input name="destino" placeholder="ej. Kirkenes"></label>
-   <label>Km llegada<input name="kmFin" inputmode="numeric"></label>
-   <button class="btn pinb" type="button" data-pin="L" title="Situar la llegada en el mapa">📍</button>
+ <details class="sec" open><summary>Final</summary>
+  <p class="sub">Pernocta</p>
+  <div class="row">
+   <label class="w2">Tipo<select name="tipo">
+    <option value="">— Sin pernocta —</option>
+   </select></label>
+   <div class="w2"><label>Estrellas</label><div class="stars" id="stars"></div></div>
   </div>
-  <p class="calc">Recorridos: <b id="kmR">–</b> <span class="aviso" id="avKm"></span></p>
-  <div class="mom momh"><span></span><span>Hora</span><span>°C mío</span><span>°C web</span><span>≈ prev</span></div>
-  <div class="mom"><span>Llegada</span><input class="hora" name="hLle" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tLle" inputmode="decimal" autocapitalize="off"><input class="web" name="wLle" inputmode="decimal" autocapitalize="off"><input class="prev" name="pLle" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
-  <div class="mom"><span>Final</span><input class="hora" name="hFin" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tFin" inputmode="decimal" autocapitalize="off"><input class="web" name="wFin" inputmode="decimal" autocapitalize="off"><input class="prev" name="pFin" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
+  <div class="lin">
+   <label>Nombre del sitio<input name="lugar" placeholder="ej. Camping Rolfsøy, área AC…"></label>
+   <label>Coste €<input name="cPern" inputmode="decimal"></label>
+   <button class="btn pinb" type="button" data-pin="P" title="Sitios de este tipo cerca">📍</button>
+  </div>
+  <p class="src" id="srcP"></p>
   <p class="sub">Ubicación</p>
   <div class="acts" style="flex-wrap:nowrap"><button class="btn pri" type="button" id="gps" style="flex:1">📍 Usar mi ubicación (GPS)</button><button class="btn" type="button" id="mapL" style="flex:1">🗺 Elegir en el mapa</button></div>
   <div class="row rgeo">
@@ -435,19 +440,16 @@ input.provi,select.provi{color:var(--mute)!important;font-style:italic;opacity:.
    <label>País<input name="pais"></label>
   </div>
   <div class="acts"><button class="btn" type="button" id="nomi">Actualizar desde coordenadas</button></div>
-  <p class="sub">Pernocta</p>
-  <div class="row">
-   <label class="w2">Tipo<select name="tipo">
-    <option value="">— Sin pernocta —</option>
-   </select></label>
-   <div class="w2"><label>Estrellas</label><div class="stars" id="stars"></div></div>
+  <p class="sub">Llegada</p>
+  <div class="lin lkm">
+   <label>Llegada a<input name="destino" placeholder="ej. Kirkenes"></label>
+   <label>Km llegada<input name="kmFin" inputmode="numeric"></label>
+   <button class="btn pinb" type="button" data-pin="L" title="Situar la llegada en el mapa">📍</button>
   </div>
-  <div class="lin">
-   <label>Nombre del sitio<input name="lugar" placeholder="ej. Camping Rolfsøy, área AC…"></label>
-   <label>Coste €<input name="cPern" inputmode="decimal"></label>
-   <button class="btn pinb" type="button" data-pin="P" title="Sitios de este tipo cerca">📍</button>
-  </div>
-  <p class="src" id="srcP"></p>
+  <p class="calc">Recorridos: <b id="kmR">–</b> <span class="aviso" id="avKm"></span></p>
+  <div class="mom momh"><span></span><span>Hora</span><span>°C mío</span><span>°C web</span><span>≈ prev</span></div>
+  <div class="mom"><span>Llegada</span><input class="hora" name="hLle" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tLle" inputmode="decimal" autocapitalize="off"><input class="web" name="wLle" inputmode="decimal" autocapitalize="off"><input class="prev" name="pLle" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
+  <div class="mom"><span>Final</span><input class="hora" name="hFin" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tFin" inputmode="decimal" autocapitalize="off"><input class="web" name="wFin" inputmode="decimal" autocapitalize="off"><input class="prev" name="pFin" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
  </details>
 
  <details class="sec" open><summary>Tiempo</summary>
@@ -509,7 +511,7 @@ input.provi,select.provi{color:var(--mute)!important;font-style:italic;opacity:.
 </div></div>
 <script>
 {
-const VERSION="v31";
+const VERSION="v32";
 const SCRIPT_MIN=28; /* versión mínima de Codigo_vNN.gs que necesita esta app */
 const $=s=>document.querySelector(s);
 const F=$('#f'),L=$('#L'),msg=$('#msg'),st=$('#st');

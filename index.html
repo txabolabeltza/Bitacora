@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Bitácora de la autocaravana
-  VERSION = "v29"
+  VERSION = "v31"
   v1  Versión dentro de Claude: formulario, diario, totales, CSV.
   v2  Coordenadas en latitud/longitud decimal, pegar coordenadas o enlaces de mapa.
   v3  App independiente (GitHub Pages): icono, sin conexión, GPS, Google Sheets, CSV, tiempo de Open-Meteo.
@@ -18,6 +18,10 @@
   v7  Sección Visitas (líneas de texto que se añaden solas, hasta 6). Quitado el botón Vaciar.
   v8  Dos temperaturas por momento: °C mío (a mano) y °C web (Open-Meteo ajustado a la altura, editable).
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
+  v31 iPhone: la tecla azul «siguiente» del teclado pasa al campo siguiente aunque el corrector esté
+      completando la palabra (antes cerraba el teclado). Usa Codigo_v28.gs.
+  v30 La etapa en curso solo se abre sola al arrancar o al cambiar de viaje (no tras sincronizar). El aviso de
+      al cerrar muestra también las etapas que siguen en curso. Usa Codigo_v28.gs.
   v29 Mientras hay una etapa en curso no aparece "Nueva etapa" (se cierra la etapa y se crea otra).
       Al cerrar una etapa, aviso informativo con las etapas del viaje a las que les faltan datos mínimos
       (Salida, Llegada, Pernocta, Temperaturas, Tiempo) y los días sin etapa. Usa Codigo_v28.gs.
@@ -320,7 +324,7 @@ input.provi,select.provi{color:var(--mute)!important;font-style:italic;opacity:.
 </div>
 <div class="grid">
 <div>
-<div class="box ban" id="incBox" hidden><b>Etapas con datos incompletos</b> <span class="calc">(solo informativo)</span><div id="incL"></div><button class="btn" type="button" id="incX">Cerrar aviso</button></div>
+<div class="box ban" id="incBox" hidden><b>Etapas para revisar</b> <span class="calc">(solo informativo)</span><div id="incL"></div><button class="btn" type="button" id="incX">Cerrar aviso</button></div>
 <p class="empty box" id="sinEtapa" hidden>No hay ninguna etapa en curso. Crea una arriba (<b>Nueva etapa › Crear</b>) o abre una del diario.</p>
 <form id="f" autocomplete="off">
  <div class="ban" id="bBan" hidden><span id="bTxt"></span><br><button class="btn" type="button" id="bRec">Recuperar cambios</button><button class="btn" type="button" id="bDes">Descartarlos</button></div>
@@ -505,7 +509,7 @@ input.provi,select.provi{color:var(--mute)!important;font-style:italic;opacity:.
 </div></div>
 <script>
 {
-const VERSION="v29";
+const VERSION="v31";
 const SCRIPT_MIN=28; /* versión mínima de Codigo_vNN.gs que necesita esta app */
 const $=s=>document.querySelector(s);
 const F=$('#f'),L=$('#L'),msg=$('#msg'),st=$('#st');
@@ -1429,7 +1433,8 @@ async function sync(){
   migrar();guardarViajes();render();
   if(resubidas)msg.textContent='En la hoja faltaban '+resubidas+' etapa(s) que tiene este dispositivo: se vuelven a subir. (Para borrar etapas, hazlo desde la app.)';
   if(cola.length){setTimeout(sync,500)}
-  if(!editing&&!LS.get('bit_borr',null)){const c=enCurso();if(c)abrir(c)}
+  const pS=primeraSync;primeraSync=false;
+  if(pS&&!editing&&!LS.get('bit_borr',null)){const c=enCurso();if(c)abrir(c)}/* solo la primera vez (dispositivo nuevo) */
   else if(editing&&!sucio&&items.has(editing))abrir(items.get(editing));
   else if(editing&&sucio&&antes&&nuevo&&nuevo.guardado&&nuevo.guardado!==antes.guardado&&distinto(nuevo,antes)){
    const ks=difs(read(),nuevo);$('#bTxt').textContent='Esta etapa se ha guardado en otro dispositivo'+(ks.length?' (cambia: '+nomCampos(ks)+')':'')+'. Tú tienes cambios sin guardar aquí.';
@@ -1447,7 +1452,7 @@ const encolar=op=>{
 };
 $('#sync').addEventListener('click',sync);
 addEventListener('online',()=>{sync();completar();tempsAuto()});
-let ultSync=0;
+let ultSync=0,primeraSync=true;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync()});
 addEventListener('focus',()=>{if(Date.now()-ultSync>30000)sync()});
 
@@ -1474,7 +1479,16 @@ F.addEventListener('submit',e=>{e.preventDefault();const a=document.activeElemen
 /* Saltar al campo siguiente: Intro (A) y hora completa (B) */
 const campos=()=>[...F.querySelectorAll('input,select,textarea')].filter(x=>!x.disabled&&!x.readOnly&&!x.hidden&&x.type!=='hidden'&&x.type!=='checkbox'&&x.type!=='radio'&&x.offsetParent!==null);
 const siguiente=el=>{const L=campos(),i=L.indexOf(el);if(i>=0&&i<L.length-1){L[i+1].focus();try{L[i+1].select&&L[i+1].type!=='date'&&L[i+1].select()}catch(e){}}else el.blur()};
-F.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing)return;const t=e.target;if(t.tagName==='TEXTAREA'||t.tagName==='BUTTON')return;e.preventDefault();siguiente(t)});
+/* «siguiente»/Intro → campo siguiente. En iPhone la tecla llega a veces mientras el corrector
+   está completando la palabra (isComposing / keyCode 229): se espera a que termine y se salta igual. */
+let saltoHecho=0,saltoDe=null;
+const saltar=(t,ya)=>{if(t===saltoDe&&Date.now()-saltoHecho<400)return;/* keydown y keyup del mismo toque: un solo salto */
+ saltoHecho=Date.now();saltoDe=t;if(ya)return siguiente(t);setTimeout(()=>{if(document.activeElement===t||!F.contains(document.activeElement))siguiente(t)},0)};
+const esIntro=e=>e.key==='Enter'||e.keyCode===13||e.which===13;
+let introAbajo=0;
+F.addEventListener('keydown',e=>{const t=e.target;if(esIntro(e))introAbajo=Date.now();if(!esIntro(e)||t.tagName==='TEXTAREA'||t.tagName==='BUTTON'||t.tagName==='SELECT')return;e.preventDefault();saltar(t,!e.isComposing&&e.keyCode!==229)});
+F.addEventListener('beforeinput',e=>{const t=e.target;if((e.inputType==='insertLineBreak'||e.inputType==='insertParagraph')&&t.tagName==='INPUT'){e.preventDefault();saltar(t)}});
+F.addEventListener('keyup',e=>{const t=e.target;if(esIntro(e)&&Date.now()-introAbajo>600&&Date.now()-saltoHecho>600&&t.tagName==='INPUT'&&document.activeElement===t)saltar(t)});/* solo si no llegó el keydown */
 F.addEventListener('input',e=>{const t=e.target;if(!t.classList.contains('hora')||e.inputType&&e.inputType.startsWith('delete'))return;
  const v=t.value.trim();if((/^\d{4}$/.test(v)||/^\d{1,2}[:.h]\d{2}$/.test(v))&&normHora(v))siguiente(t)});
 F.querySelectorAll('input:not([type=checkbox]):not([type=radio]),select').forEach(x=>x.setAttribute('enterkeyhint','next'));
@@ -1489,10 +1503,11 @@ function incompletas(v){
   const es=E.filter(e=>e.fecha===f);
   if(!es.length){out.push({f,sin:true});continue}
   for(const e of es){const falta=MINIMOS.filter(([,ok])=>!ok(e)).map(([n])=>n);if(falta.length)out.push({f,e,falta})}}
+ for(const e of E)if(e.estado==='curso')out.push({f:e.fecha,e,curso:true});
  return out}
 function mostrarIncompletas(v){const L=incompletas(v);if(!L.length){$('#incBox').hidden=true;return}
  $('#incL').innerHTML=L.map((x,i)=>x.sin?`<button class="btn sin" type="button" data-i="${i}">Sin etapa · ${aammdd(x.f)} <small>— tocar para crearla</small></button>`
-  :`<button class="btn" type="button" data-i="${i}">Etapa ${esc(numEtapa(v,x.f,x.e.id))} · ${aammdd(x.f)} <small>— falta: ${esc(x.falta.join(', '))}</small></button>`).join('');
+  :`<button class="btn" type="button" data-i="${i}">Etapa ${esc(numEtapa(v,x.f,x.e.id))} · ${aammdd(x.f)} <small>— ${x.curso?'sigue en curso: ábrela y ciérrala':'falta: '+esc(x.falta.join(', '))}</small></button>`).join('');
  $('#incL').onclick=ev=>{const b=ev.target.closest('button');if(!b)return;const x=L[+b.dataset.i];$('#incBox').hidden=true;
   if(x.sin){if([...items.values()].some(e=>e.viaje===v&&e.estado==='curso')){msg.textContent='Cierra antes la etapa en curso para crear la del '+fFecha(x.f)+'.';return}
    $('#eFecha').value=x.f;eUser=true;chkFecha();$('#eCrear').click()}

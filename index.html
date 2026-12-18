@@ -18,6 +18,7 @@
   v7  Sección Visitas (líneas de texto que se añaden solas, hasta 6). Quitado el botón Vaciar.
   v8  Dos temperaturas por momento: °C mío (a mano) y °C web (Open-Meteo ajustado a la altura, editable).
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
+  v33 Sección Final: primero Llegada (Llegada a, Km, horas), para que el 📍 de la pernocta sepa la zona; luego Pernocta y Ubicación.
   v32 Prueba de orden: la sección roja Pernocta pasa a llamarse Final, con Pernocta primero, luego Ubicación y al final Llegada a, Km llegada y horas de llegada/final.
   v31 iPhone: la tecla azul «siguiente» del teclado pasa al campo siguiente aunque el corrector esté
       completando la palabra (antes cerraba el teclado). Usa Codigo_v28.gs.
@@ -408,6 +409,16 @@ input.provi,select.provi{color:var(--mute)!important;font-style:italic;opacity:.
  </details>
 
  <details class="sec" open><summary>Final</summary>
+  <p class="sub">Llegada</p>
+  <div class="lin lkm">
+   <label>Llegada a<input name="destino" placeholder="ej. Kirkenes"></label>
+   <label>Km llegada<input name="kmFin" inputmode="numeric"></label>
+   <button class="btn pinb" type="button" data-pin="L" title="Situar la llegada en el mapa">📍</button>
+  </div>
+  <p class="calc">Recorridos: <b id="kmR">–</b> <span class="aviso" id="avKm"></span></p>
+  <div class="mom momh"><span></span><span>Hora</span><span>°C mío</span><span>°C web</span><span>≈ prev</span></div>
+  <div class="mom"><span>Llegada</span><input class="hora" name="hLle" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tLle" inputmode="decimal" autocapitalize="off"><input class="web" name="wLle" inputmode="decimal" autocapitalize="off"><input class="prev" name="pLle" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
+  <div class="mom"><span>Final</span><input class="hora" name="hFin" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tFin" inputmode="decimal" autocapitalize="off"><input class="web" name="wFin" inputmode="decimal" autocapitalize="off"><input class="prev" name="pFin" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
   <p class="sub">Pernocta</p>
   <div class="row">
    <label class="w2">Tipo<select name="tipo">
@@ -440,16 +451,6 @@ input.provi,select.provi{color:var(--mute)!important;font-style:italic;opacity:.
    <label>País<input name="pais"></label>
   </div>
   <div class="acts"><button class="btn" type="button" id="nomi">Actualizar desde coordenadas</button></div>
-  <p class="sub">Llegada</p>
-  <div class="lin lkm">
-   <label>Llegada a<input name="destino" placeholder="ej. Kirkenes"></label>
-   <label>Km llegada<input name="kmFin" inputmode="numeric"></label>
-   <button class="btn pinb" type="button" data-pin="L" title="Situar la llegada en el mapa">📍</button>
-  </div>
-  <p class="calc">Recorridos: <b id="kmR">–</b> <span class="aviso" id="avKm"></span></p>
-  <div class="mom momh"><span></span><span>Hora</span><span>°C mío</span><span>°C web</span><span>≈ prev</span></div>
-  <div class="mom"><span>Llegada</span><input class="hora" name="hLle" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tLle" inputmode="decimal" autocapitalize="off"><input class="web" name="wLle" inputmode="decimal" autocapitalize="off"><input class="prev" name="pLle" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
-  <div class="mom"><span>Final</span><input class="hora" name="hFin" inputmode="numeric" placeholder="hh:mm" maxlength="5" autocapitalize="off"><input name="tFin" inputmode="decimal" autocapitalize="off"><input class="web" name="wFin" inputmode="decimal" autocapitalize="off"><input class="prev" name="pFin" inputmode="decimal" autocapitalize="off" title="Previsión"></div>
  </details>
 
  <details class="sec" open><summary>Tiempo</summary>
@@ -511,7 +512,7 @@ input.provi,select.provi{color:var(--mute)!important;font-style:italic;opacity:.
 </div></div>
 <script>
 {
-const VERSION="v32";
+const VERSION="v33";
 const SCRIPT_MIN=28; /* versión mínima de Codigo_vNN.gs que necesita esta app */
 const $=s=>document.querySelector(s);
 const F=$('#f'),L=$('#L'),msg=$('#msg'),st=$('#st');

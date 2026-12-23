@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Bitácora de la autocaravana
-  VERSION = "v31"
+  VERSION = "v34"
   v1  Versión dentro de Claude: formulario, diario, totales, CSV.
   v2  Coordenadas en latitud/longitud decimal, pegar coordenadas o enlaces de mapa.
   v3  App independiente (GitHub Pages): icono, sin conexión, GPS, Google Sheets, CSV, tiempo de Open-Meteo.
@@ -18,6 +18,12 @@
   v7  Sección Visitas (líneas de texto que se añaden solas, hasta 6). Quitado el botón Vaciar.
   v8  Dos temperaturas por momento: °C mío (a mano) y °C web (Open-Meteo ajustado a la altura, editable).
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
+  v34 Guardados que se perdían: si se guardaba otra vez mientras se enviaba, el segundo guardado (o un borrado) se
+      quitaba de la cola sin enviarse. Lo guardado, borrado o creado (viajes) durante la sincronización ya no lo pisa
+      lo que llega de la hoja. Los datos web de etapas guardadas se completan después de sincronizar y nunca sobre una
+      etapa abierta, cambiada o borrada entretanto. Primera sincronización cuando la página ya ha cargado
+      (el navegador no se queda dando vueltas). Si el iPhone corta un envío, se reintenta al volver.
+      Solo cambia la app: sigue valiendo Codigo_v33.gs.
   v33 Sección Final: primero Llegada (Llegada a, Km, horas), para que el 📍 de la pernocta sepa la zona; luego Pernocta y Ubicación.
   v32 Prueba de orden: la sección roja Pernocta pasa a llamarse Final, con Pernocta primero, luego Ubicación y al final Llegada a, Km llegada y horas de llegada/final.
   v31 iPhone: la tecla azul «siguiente» del teclado pasa al campo siguiente aunque el corrector esté
@@ -512,7 +518,8 @@ input.provi,select.provi{color:var(--mute)!important;font-style:italic;opacity:.
 </div></div>
 <script>
 {
-const VERSION="v33";
+const VERSION="v34";
+const SCRIPT_ULT="v33"; /* último Codigo_vNN.gs publicado */
 const SCRIPT_MIN=28; /* versión mínima de Codigo_vNN.gs que necesita esta app */
 const $=s=>document.querySelector(s);
 const F=$('#f'),L=$('#L'),msg=$('#msg'),st=$('#st');
@@ -881,6 +888,7 @@ async function completar(){
      }
     }catch(x){}
    }
+   const act=items.get(o.id);if(!act||act.guardado!==e.guardado||o.id===editing)continue;/* borrada, cambiada o abierta mientras se consultaba internet */
    if(c){o.guardado=new Date().toISOString();items.set(o.id,o);encolar({action:'set',entry:o});n++}
    if(n>=25)break;
   }
@@ -1361,7 +1369,13 @@ const render=()=>{
 $('#q').addEventListener('input',render);
 
 /* Sincronización con Google Sheets */
-let syncing=false;
+let syncing=false,repetir=false,cargada=false,porCompletar=false;
+/* Lo que aún está en la cola manda sobre lo que llega de la hoja */
+const aplicarCola=(rem,vs)=>{for(const o of cola){
+ if(o.action==='set'){for(const e of o.entries||[o.entry])rem.set(e.id,e)}
+ else if(o.action==='del')rem.delete(o.id);
+ else if(o.action==='viaje_add'){if(!vs.includes(o.nombre))vs.push(o.nombre)}
+ else if(o.action==='viaje_del'){const i=vs.indexOf(o.nombre);if(i>=0)vs.splice(i,1)}}};
 const hora=()=>new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
 const pend=()=>cola.length?' '+cola.length+' cambio(s) pendientes de enviar.':'';
 /* JSONP: Google bloquea fetch desde otra web, pero no la carga de un <script> */
@@ -1372,7 +1386,7 @@ const jsonp=url=>new Promise((res,rej)=>{
  let hecho=false;
  const t=setTimeout(()=>{fin();rej(new Error('Google no contesta (tiempo agotado)'))},25000);
  window[cb]=d=>{hecho=true;fin();res(d)};
- s.onload=()=>{if(!hecho){fin();rej(new Error('Google responde pero no con la bitácora: revisa que la URL sea la de la última implementación y que esté implementado Codigo_'+VERSION+'.gs con acceso «Cualquier usuario»'))}};
+ s.onload=()=>{if(!hecho){fin();rej(new Error('Google responde pero no con la bitácora: revisa que la URL sea la de la última implementación y que esté implementado Codigo_'+SCRIPT_ULT+'.gs con acceso «Cualquier usuario»'))}};
  s.onerror=()=>{fin();rej(new Error(navigator.onLine?'no se pudo contactar con Google: revisa la URL':'sin conexión'))};
  s.src=url+(url.includes('?')?'&':'?')+'callback='+cb;document.head.appendChild(s);
 });
@@ -1417,25 +1431,27 @@ async function api(body){
  return {ok:true};
 }
 async function sync(){
- if(!cfg.url){st.textContent='Sin Google Sheets: los datos se guardan solo en este dispositivo.';return}
- if(syncing)return;syncing=true;st.textContent='Sincronizando…';
+ if(!cfg.url){st.textContent='Sin Google Sheets: los datos se guardan solo en este dispositivo.';if(porCompletar){porCompletar=false;completar()}return}
+ if(!cargada)return;/* la primera, al terminar de cargar la página */
+ if(syncing){repetir=true;return}
+ syncing=true;let ok=false;st.textContent='Sincronizando…';
  try{
-  while(cola.length){await api(cola[0]);cola.shift();saveLocal()}
+  while(cola.length){const op=cola[0];await api(op);cola=cola.filter(o=>o!==op);saveLocal()}/* solo se quita lo enviado: la cola puede haber cambiado */
   const j=await jsonp(cfg.url+(cfg.url.includes('?')?'&':'?')+'token='+encodeURIComponent(cfg.token));if(!j.ok)throw new Error(j.error||'error');
   /* Etapas locales que nunca llegaron a la hoja no se pierden: se vuelven a enviar */
   /* Solo se quitan del dispositivo las etapas borradas desde la app (registro "borradas" del script).
      Cualquier otra que falte en la hoja (hoja vaciada o nueva) se vuelve a subir. */
   for(const e of j.items){e.fecha=fechaISO(e.fecha);for(const k of NUMK)if(typeof e[k]==='string'&&e[k].trim()!==''){const n=Number(e[k].trim().replace(',','.'));if(isFinite(n))e[k]=n}}
   const rem=new Map(j.items.map(e=>[e.id,e])),bor=new Set(j.borradas||[]);
+  const vs=Array.isArray(j.viajes)?j.viajes.slice():viajes.slice();aplicarCola(rem,vs);
   let resubidas=0;
   for(const [id,e] of items)if(!rem.has(id)&&!bor.has(id)){rem.set(id,e);encolar({action:'set',entry:e});resubidas++}
   const antes=editing&&items.get(editing),nuevo=editing&&rem.get(editing);
   items=rem;sincIds=new Set(j.items.map(e=>e.id));LS.set('bit_sinc',[...sincIds]);saveLocal();
-  if(Array.isArray(j.viajes))viajes=j.viajes.slice();
+  viajes=vs;
   if(listasOk(j.listas)&&JSON.stringify(j.listas)!==JSON.stringify(LISTAS)){LISTAS=j.listas;LS.set('bit_listas',LISTAS);aplicarListas()}
   migrar();guardarViajes();render();
   if(resubidas)msg.textContent='En la hoja faltaban '+resubidas+' etapa(s) que tiene este dispositivo: se vuelven a subir. (Para borrar etapas, hazlo desde la app.)';
-  if(cola.length){setTimeout(sync,500)}
   const pS=primeraSync;primeraSync=false;
   if(pS&&!editing&&!LS.get('bit_borr',null)){const c=enCurso();if(c)abrir(c)}/* solo la primera vez (dispositivo nuevo) */
   else if(editing&&!sucio&&items.has(editing))abrir(items.get(editing));
@@ -1445,16 +1461,17 @@ async function sync(){
    $('#bRec').onclick=()=>{$('#bBan').hidden=true;clearTimeout(tB);LS.del('bit_borr');sucio=false;abrir(items.get(editing));pintarSucio()};
    $('#bDes').onclick=()=>{$('#bBan').hidden=true}}
   else if(editing&&estado==='curso'){prefill();tempsAuto()}
+  ok=true;if(porCompletar){porCompletar=false;setTimeout(completar,0)}
   ultSync=Date.now();st.textContent='Sincronizado con Google Sheets a las '+hora()+'.';
  }catch(e){st.textContent=(navigator.onLine?'No se pudo sincronizar ('+e.message+').':'Sin conexión: trabajando con la copia del dispositivo.')+pend()}
- finally{syncing=false}
+ finally{syncing=false;const otra=cola.length&&(ok||repetir);repetir=false;if(otra)setTimeout(sync,500)}
 }
 const encolar=op=>{
  if(op.action==='set'&&op.entry)cola=cola.filter(o=>!(o.action==='set'&&o.entry&&o.entry.id===op.entry.id));
  cola.push(op);saveLocal();
 };
 $('#sync').addEventListener('click',sync);
-addEventListener('online',()=>{sync();completar();tempsAuto()});
+addEventListener('online',()=>{porCompletar=true;sync();tempsAuto()});
 let ultSync=0,primeraSync=true;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync()});
 addEventListener('focus',()=>{if(Date.now()-ultSync>30000)sync()});
@@ -1602,7 +1619,11 @@ if(B&&B.o&&B.id&&items.has(B.id)){const e=items.get(B.id);
 else if(B&&B.o&&!B.id){recuperar(B)}
 else if(B){LS.del('bit_borr');const c=enCurso();if(c)abrir(c);else reset()}/* la etapa ya no existe: se borró en otro dispositivo */
 else{const c=enCurso();if(c)abrir(c);else reset()}
-sync();setTimeout(()=>{completar();tempsAuto()},1500);
+/* Primera sincronización tras el evento load (o a los 4 s si algo externo tarda), para que el navegador no siga «cargando» */
+const arrancar=()=>{if(cargada)return;cargada=true;porCompletar=true;sync()};
+if(cfg.url)st.textContent='Sincronizando…';
+if(document.readyState==='complete')arrancar();else{addEventListener('load',()=>setTimeout(arrancar,100));setTimeout(arrancar,4000)}
+setTimeout(tempsAuto,1500);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>

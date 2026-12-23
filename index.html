@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Bitácora de la autocaravana
-  VERSION = "v34"
+  VERSION = "v35"
   v1  Versión dentro de Claude: formulario, diario, totales, CSV.
   v2  Coordenadas en latitud/longitud decimal, pegar coordenadas o enlaces de mapa.
   v3  App independiente (GitHub Pages): icono, sin conexión, GPS, Google Sheets, CSV, tiempo de Open-Meteo.
@@ -18,6 +18,13 @@
   v7  Sección Visitas (líneas de texto que se añaden solas, hasta 6). Quitado el botón Vaciar.
   v8  Dos temperaturas por momento: °C mío (a mano) y °C web (Open-Meteo ajustado a la altura, editable).
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
+  v35 Misma etapa en dos aparatos: al sincronizar se lee primero la hoja y se juntan los cambios campo a campo. Lo
+      escrito en uno no pisa lo escrito en el otro. Gastos y visitas distintos en la misma línea: uno pasa a la
+      siguiente libre. Si los dos cambian el mismo dato, queda el último y el otro se apunta en Notas.
+      Dos etapas nuevas con la misma fecha y viaje, creadas en aparatos distintos, se juntan en una.
+      Un dato de internet (lugar, altura, tiempo, GPS) que llega tarde ya no se escribe en otra etapa.
+      Mala cobertura: no espera al tipo de letra y, si la red tarda más de 3 s, abre la copia guardada (sw.js).
+      Solo cambia la app: sigue valiendo Codigo_v33.gs.
   v34 Guardados que se perdían: si se guardaba otra vez mientras se enviaba, el segundo guardado (o un borrado) se
       quitaba de la cola sin enviarse. Lo guardado, borrado o creado (viajes) durante la sincronización ya no lo pisa
       lo que llega de la hoja. Los datos web de etapas guardadas se completan después de sincronizar y nunca sobre una
@@ -133,7 +140,6 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f6f4ef,#15181c);--card:light-dark(#fff,#1f2329);--ink:light-dark(#1b1e22,#eef0f2);--mute:light-dark(#5d636b,#a3aab3);--line:light-dark(#dcd8cf,#343a42);--road:#22262b;--sun:#f5b800;--hot:#e4572e}
 *{box-sizing:border-box;min-width:0}
@@ -518,7 +524,7 @@ input.provi,select.provi{color:var(--mute)!important;font-style:italic;opacity:.
 </div></div>
 <script>
 {
-const VERSION="v34";
+const VERSION="v35";
 const SCRIPT_ULT="v33"; /* último Codigo_vNN.gs publicado */
 const SCRIPT_MIN=28; /* versión mínima de Codigo_vNN.gs que necesita esta app */
 const $=s=>document.querySelector(s);
@@ -567,6 +573,13 @@ let items=new Map(LS.get('bit_items',[]).map(e=>[e.id,e]));
 let cola=LS.get('bit_cola',[]);
 const saveLocal=()=>{LS.set('bit_items',[...items.values()]);LS.set('bit_cola',cola)};
 let editing=null,estado='curso',rating=0;
+/* Lo último leído o escrito en la hoja (base para juntar cambios) y lo que se estaba enviando si se cortó */
+let serv=new Map((LS.get('bit_serv',null)||[...items.values()].filter(e=>!cola.some(o=>o.action==='set'&&(o.entries||[o.entry]).some(x=>x&&x.id===e.id)))).map(e=>[e.id,e]));
+let enviando=LS.get('bit_env',{});
+const saveServ=()=>{LS.set('bit_serv',[...serv.values()]);LS.set('bit_env',enviando)};
+let fOrig=null,fIni=null;/* etapa tal como se abrió en el formulario y tal como quedó tras lo rellenado solo */
+/* ¿Sigue abierta la misma etapa? Para no escribir en otra lo que llega tarde de internet */
+const misma=()=>{const id=editing;return ()=>editing===id};
 let sincIds=new Set(LS.get('bit_sinc',[]));
 let viajes=LS.get('bit_viajes',[]),activo=LS.get('bit_activo','');
 
@@ -664,19 +677,19 @@ async function lugarDe(a,b){
 }
 /* forzar=true (GPS, pegar, botón): sustituye. forzar=false (escritas a mano): solo rellena lo vacío */
 async function nominatim(a,b,forzar=true){
- $('#geo').insertAdjacentText('beforeend',' · buscando lugar…');
+ const ok=misma();$('#geo').insertAdjacentText('beforeend',' · buscando lugar…');
  try{
-  const P=await lugarDe(a,b);
+  const P=await lugarDe(a,b);if(!ok())return;
   for(const k of ['sitio','ciudad','prov','pais'])if(forzar||!F[k].value||F[k].classList.contains('provi')){F[k].value=P[k];F[k].classList.remove('provi')}provMarcar();
   if(!F.destino.value&&P.ciudad)F.destino.value=P.ciudad;
   geoLive();
- }catch(e){geoLive();$('#geo').insertAdjacentText('beforeend',e.message==='sinlugar'?' · no hay ningún lugar con nombre en esas coordenadas (¿mar o zona deshabitada?). Escríbelo a mano.':' · no se pudo buscar el lugar (sin conexión): escríbelo a mano.')}
+ }catch(e){if(!ok())return;geoLive();$('#geo').insertAdjacentText('beforeend',e.message==='sinlugar'?' · no hay ningún lugar con nombre en esas coordenadas (¿mar o zona deshabitada?). Escríbelo a mano.':' · no se pudo buscar el lugar (sin conexión): escríbelo a mano.')}
  borrador();
 }
 async function altura(a,b){
- if(F.alt.value)return;
+ if(F.alt.value)return;const ok=misma();
  try{const j=await (await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${a}&longitude=${b}`)).json();
-  if(j.elevation&&isFinite(j.elevation[0])&&!F.alt.value){F.alt.value=Math.round(j.elevation[0]);borrador()}}catch(e){}
+  if(ok()&&j.elevation&&isFinite(j.elevation[0])&&!F.alt.value){F.alt.value=Math.round(j.elevation[0]);borrador()}}catch(e){}
 }
 /* Coordenadas escritas a mano: al salir del campo con las dos válidas, buscar lo demás */
 let ultCoord='';
@@ -688,15 +701,15 @@ const alCambiarCoord=()=>{
 };
 F.lat.addEventListener('change',alCambiarCoord);F.lon.addEventListener('change',alCambiarCoord);
 $('#gps').addEventListener('click',async()=>{
- const b=$('#gps');b.disabled=true;$('#geo').textContent='Buscando posición…';
+ const b=$('#gps'),ok=misma();b.disabled=true;$('#geo').textContent='Buscando posición…';
  try{
-  const p=await pos({enableHighAccuracy:true,timeout:20000,maximumAge:60000});
+  const p=await pos({enableHighAccuracy:true,timeout:20000,maximumAge:60000});if(!ok())return;
   const a=p.coords.latitude.toFixed(5),o=p.coords.longitude.toFixed(5);
   F.lat.value=a;F.lon.value=o;
   if(p.coords.altitude!=null)F.alt.value=Math.round(p.coords.altitude);
   geoLive();fuente(false,'GPS del teléfono (±'+Math.round(p.coords.accuracy)+' m)');setTimeout(sugerirSitio,300);ultCoord=num(a).toFixed(4)+','+num(o).toFixed(4);
-  await nominatim(a,o);meteo(false);tempsAuto(['Lle','Fin']);
- }catch(err){$('#geo').textContent=gpsErr(err)}
+  await nominatim(a,o);if(!ok())return;meteo(false);tempsAuto(['Lle','Fin']);
+ }catch(err){if(ok())$('#geo').textContent=gpsErr(err)}
  finally{b.disabled=false}
 });
 $('#nomi').addEventListener('click',()=>{if(geoLive()){const a=num(F.lat.value),b=num(F.lon.value);nominatim(a,b,true);altura(a,b)}});
@@ -746,11 +759,11 @@ async function buscarNombre(nombre,pais,caja){
 }
 async function nombreCambiado(salida){
  const campo=salida?F.origen:F.destino,txt=campo.value.trim(),nom=txt.replace(/\s*\([^)]*\)\s*$/,'').trim();if(!nom)return;
- const out=salida?$('#geoO'):$('#geo');
+ const out=salida?$('#geoO'):$('#geo'),ok=misma();
  const fLat=salida?F.latO:F.lat,fLon=salida?F.lonO:F.lon;
  out.textContent='Buscando «'+nom+'»…';
- let P;try{P=await buscarNombre(nom,F.pais.value.trim())}catch(e){out.textContent='Sin conexión: no se pudo buscar «'+nom+'». Pon las coordenadas a mano o con el GPS.';return}
- if(campo.value.trim()!==txt)return;
+ let P;try{P=await buscarNombre(nom,F.pais.value.trim())}catch(e){if(ok())out.textContent='Sin conexión: no se pudo buscar «'+nom+'». Pon las coordenadas a mano o con el GPS.';return}
+ if(!ok()||campo.value.trim()!==txt)return;
  const conProv=()=>{const d=P.prov||P.pais;if(d&&txt===nom&&!nom.toLowerCase().includes(d.toLowerCase()))campo.value=nom+' ('+d+')'};
  if(!P){out.textContent='No encuentro «'+nom+'». Revisa el nombre o pon las coordenadas a mano.';return}
  const a0=num(fLat.value),b0=num(fLon.value);
@@ -760,7 +773,7 @@ async function nombreCambiado(salida){
   if(salida)geoOLive();else geoLive();
   out.insertAdjacentText('beforeend',' · «'+nom+'» está a menos de 15 km: se conservan las coordenadas.');conProv();borrador();return}
  conProv();fLat.value=P.lat.toFixed(5);fLon.value=P.lon.toFixed(5);
- if(salida){F.altO.value='';ultCoordO='';await alCambiarCoordO(false)}
+ if(salida){F.altO.value='';ultCoordO='';await alCambiarCoordO(false);if(!ok())return}
  else{F.alt.value='';F.sitio.value='';F.ciudad.value=P.ciudad;F.prov.value=P.prov;F.pais.value=P.pais;ultCoord=num(F.lat.value).toFixed(4)+','+num(F.lon.value).toFixed(4);
   F.prov.classList.remove('provi');F.pais.classList.remove('provi');provMarcar();geoLive();altura(P.lat,P.lon);meteo(true);tempsAuto(['Lle','Fin']);sugerirSitio()}
  fuente(salida,'Búsqueda: '+P.nombre);out.insertAdjacentText('beforeend',' · Comprueba en el mapa que es el sitio correcto.');
@@ -777,8 +790,9 @@ async function dirCambiada(k){
  if(!v('sitio')&&!v('ciudad'))return;
  const intentos=[[v('sitio'),v('ciudad'),v('prov'),v('pais')],[v('ciudad'),v('prov'),v('pais')],[v('ciudad'),v('pais')],[v('sitio'),v('ciudad')]]
   .map(a=>a.filter(Boolean).join(', ')).filter((x,i,A)=>x&&A.indexOf(x)===i);
- const out=$('#geo');out.textContent='Buscando las coordenadas de «'+intentos[0]+'»…';
- let P=null;try{for(const q of intentos){P=await buscarNombre(q);if(P)break}}catch(e){out.textContent='Sin conexión: no se pudieron buscar las coordenadas.';return}
+ const ok=misma(),out=$('#geo');out.textContent='Buscando las coordenadas de «'+intentos[0]+'»…';
+ let P=null;try{for(const q of intentos){P=await buscarNombre(q);if(P)break}}catch(e){if(ok())out.textContent='Sin conexión: no se pudieron buscar las coordenadas.';return}
+ if(!ok())return;
  if(!hay&&okGeo(num(F.lat.value),num(F.lon.value))&&F.lat.value&&F.lon.value)return;
  if(!P){out.textContent='No encuentro ese sitio. Revisa los nombres o usa "Elegir en el mapa".';return}
  F.lat.value=P.lat.toFixed(5);F.lon.value=P.lon.toFixed(5);F.alt.value='';ultCoord=P.lat.toFixed(4)+','+P.lon.toFixed(4);
@@ -803,30 +817,32 @@ const geoOLive=()=>{
 let ultCoordO='';
 async function alCambiarCoordO(forzar){
  if(!geoOLive())return;
- const a=num(F.latO.value),b=num(F.lonO.value),k=a.toFixed(4)+','+b.toFixed(4);
+ const ok=misma(),a=num(F.latO.value),b=num(F.lonO.value),k=a.toFixed(4)+','+b.toFixed(4);
  if(k===ultCoordO&&!forzar)return;ultCoordO=k;
  if(!forzar)F.altO.value='';
- if(!F.altO.value){try{const j=await (await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${a}&longitude=${b}`)).json();if(j.elevation&&isFinite(j.elevation[0]))F.altO.value=Math.round(j.elevation[0])}catch(e){}}
- if(!F.origen.value){try{const P=await lugarDe(a,b);if(P.ciudad&&!F.origen.value)F.origen.value=P.ciudad}catch(e){}}
+ if(!F.altO.value){try{const j=await (await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${a}&longitude=${b}`)).json();if(ok()&&j.elevation&&isFinite(j.elevation[0]))F.altO.value=Math.round(j.elevation[0])}catch(e){}}
+ if(!ok())return;
+ if(!F.origen.value){try{const P=await lugarDe(a,b);if(ok()&&P.ciudad&&!F.origen.value)F.origen.value=P.ciudad}catch(e){}}
+ if(!ok())return;
  tempsAuto(['Arr','Sal']);borrador();
 }
 F.latO.addEventListener('input',geoOLive);F.lonO.addEventListener('input',geoOLive);
 F.latO.addEventListener('change',()=>{fuente(true,'Escritas a mano');alCambiarCoordO(false)});F.lonO.addEventListener('change',()=>{fuente(true,'Escritas a mano');alCambiarCoordO(false)});
 $('#gpsO').addEventListener('click',async()=>{
- const bt=$('#gpsO');bt.disabled=true;$('#geoO').textContent='Buscando posición…';
+ const bt=$('#gpsO'),ok=misma();bt.disabled=true;$('#geoO').textContent='Buscando posición…';
  try{
-  const p=await pos({enableHighAccuracy:true,timeout:20000,maximumAge:60000});
+  const p=await pos({enableHighAccuracy:true,timeout:20000,maximumAge:60000});if(!ok())return;
   F.latO.value=p.coords.latitude.toFixed(5);F.lonO.value=p.coords.longitude.toFixed(5);
   F.altO.value=p.coords.altitude!=null?Math.round(p.coords.altitude):'';
   ultCoordO='';fuente(true,'GPS del teléfono (±'+Math.round(p.coords.accuracy)+' m)');await alCambiarCoordO(true);
- }catch(err){$('#geoO').textContent=gpsErr(err)}
+ }catch(err){if(ok())$('#geoO').textContent=gpsErr(err)}
  finally{bt.disabled=false}
 });
 const coordsDe=t=>{const a=num(t==='O'?F.latO.value:F.lat.value),b=num(t==='O'?F.lonO.value:F.lon.value);return okGeo(a,b)?[a,b,(t==='O'?F.altO:F.alt).value]:null};
 /* forzar: momentos que hay que recalcular aunque ya tengan valor (cambió su fecha, hora o coordenadas) */
 async function tempsAuto(forzar=[]){
  const f=F.fecha.value;if(!f)return;
- let sinOrigen=false;
+ let sinOrigen=false;const ok=misma();
  for(const [m,t] of Object.entries(MOMC)){
   const h=F['h'+m].value;if(!normHora(h))continue;
   const fut=esFuturo(f,h),wi=F['w'+m],pi=F['p'+m],dest=fut?pi:wi;
@@ -834,8 +850,9 @@ async function tempsAuto(forzar=[]){
   if(fut&&wi.value&&forzar.includes(m)){wi.value='';delete wi.dataset.auto}
   if(dest.value&&dest.dataset.auto!=='1'&&!forzar.includes(m))continue;
   const c=coordsDe(t);if(!c){if(t==='O')sinOrigen=true;continue}
-  try{const v=await tempHora(c[0],c[1],f,h,c[2]);if(v!=null){dest.value=dec(v);dest.dataset.auto='1'}}catch(e){}
+  try{const v=await tempHora(c[0],c[1],f,h,c[2]);if(!ok()||F.fecha.value!==f)return;if(v!=null){dest.value=dec(v);dest.dataset.auto='1'}}catch(e){}
  }
+ if(!ok())return;
  $('#tO').textContent=sinOrigen?'°C web de Arriba/Salida: faltan las coordenadas de salida (pulsa GPS salida o escríbelas).':'°C web: Open-Meteo a esa hora y altura. Se rellena solo y se puede cambiar.';
  borrador(forzar.length>0&&!abriendo);
 }
@@ -929,9 +946,9 @@ async function meteo(force){
  /* en fecha futura los valores van a los campos ≈ (previsión); si no, a los reales */
  const P={temp:'pTemp',tMin:'pMin',tMax:'pMax',lluvia:'pLluvia'};
  const set=(k,v)=>{if(v==null||!isFinite(v))return;const c=futuro?P[k]:k;if(force||!F[c].value)F[c].value=dec(v)};
- metMsg('Consultando el tiempo…');$('#met').disabled=true;
+ metMsg('Consultando el tiempo…');$('#met').disabled=true;const ok=misma();
  try{
-  const j=await (await fetch(u)).json();if(j.error)throw new Error(j.reason||'error');
+  const j=await (await fetch(u)).json();if(!ok())return;if(j.error)throw new Error(j.reason||'error');
   const D=j.daily,H=j.hourly;
   set('tMin',D.temperature_2m_min[0]);set('tMax',D.temperature_2m_max[0]);set('lluvia',D.precipitation_sum[0]);
   let code;
@@ -944,8 +961,8 @@ async function meteo(force){
   if(force||!wxGet()){if(w)w.split(', ').forEach(x=>{const c=$('#wx').querySelector(`input[value="${x}"]`);if(c)c.checked=true});if(rch){const c=$('#wx').querySelector('input[value="Viento"]');if(c)c.checked=true}}
   if(!F.alt.value&&isFinite(j.elevation))F.alt.value=Math.round(j.elevation);
   metMsg('Tiempo del '+fFecha(f)+(j.current?' (ahora)':'')+' según Open-Meteo.'+vt+' Puedes cambiarlo a mano.');
- }catch(e){metMsg(navigator.onLine?'No se pudo traer el tiempo ('+e.message+'). Rellénalo a mano.':'Sin conexión: rellena el tiempo a mano.')}
- finally{$('#met').disabled=false;borrador()}
+ }catch(e){if(ok())metMsg(navigator.onLine?'No se pudo traer el tiempo ('+e.message+'). Rellénalo a mano.':'Sin conexión: rellena el tiempo a mano.')}
+ finally{$('#met').disabled=false;if(ok())borrador()}
 }
 $('#met').addEventListener('click',()=>meteo(true));
 
@@ -976,6 +993,7 @@ const read=()=>{
  o.concOtros=GN.map(n=>o['gc'+n]).filter(Boolean).join(', ');
  o.tiempo=wxGet();o.val=rating||'';return o;
 };
+const valF=(k,v)=>v==null?'':(typeof v==='number'&&!['kmIni','kmFin','alt','altO','lat','lon','latO','lonO'].includes(k)?String(v).replace('.',','):v);
 const fill=e=>{optTipo(e.tipo||'');
  const PV=(LS.get('bit_provi',{})||{})[e.id]||{};for(const k of PROVK)F[k].classList.toggle('provi',!!PV[k]&&PV[k]===e[k]);
  {const M=(LS.get('bit_fuente',{})||{})[e.id];const G=(x,y)=>has(e[x])&&has(e[y])?'Coordenadas guardadas':'';
@@ -983,7 +1001,7 @@ const fill=e=>{optTipo(e.tipo||'');
   FU.id=e.id;FU.L=L||'';FU.O=O||'';$('#srcL').textContent=L?'📍 '+L:'';$('#srcO').textContent=O?'📍 '+O:''}
  for(const el of F.elements){if(!el.name)continue;
   if(el.type==='checkbox'){el.checked=!!e[el.name];continue}
-  let v=e[el.name];v=v==null?'':(typeof v==='number'&&!['kmIni','kmFin','alt','altO','lat','lon','latO','lonO'].includes(el.name)?String(v).replace('.',','):v);
+  const v=valF(el.name,e[el.name]);
   if(el.tagName==='SELECT'&&v&&![...el.options].some(o=>o.value===v))el.add(new Option(v));
   el.value=v}
  const g=entGeo(e);if(g){F.lat.value=g[0];F.lon.value=g[1]}
@@ -1007,16 +1025,16 @@ const cabecera=()=>{
 };
 /* Cierra el formulario (no borra nada guardado) */
 const reset=()=>{
- sucio=false;F.reset();limpiaOcultos();autoOff();editing=null;estado='curso';rating=0;paint();wxSet('');
+ clearTimeout(tB);fOrig=fIni=null;sucio=false;F.reset();limpiaOcultos();autoOff();editing=null;estado='curso';rating=0;paint();wxSet('');
  live();geoLive();geoOLive();pintarPrev();cabecera();LS.del('bit_borr');verForm(false);$('#bBan').hidden=true;pintarSucio();
  metMsg('Con la fecha y la ubicación del destino (Open-Meteo). Editable a mano.');
 };
 let abriendo=false;
-const abrir=e=>{const bb=LS.get('bit_borr',null);if(bb&&bb.id!==e.id){LS.del('bit_borr');$('#bBan').hidden=true}sucio=false;abriendo=true;F.reset();limpiaOcultos();autoOff();editing=e.id;estado=e.estado==='curso'?'curso':'cerrada';fill(e);geoOLive();if(estado==='curso'){prefill();live();tempsAuto()}cabecera();verForm(true);pintarSucio();avisos();setTimeout(()=>{abriendo=false},50)};
+const abrir=e=>{const bb=LS.get('bit_borr',null);if(bb&&bb.id!==e.id){LS.del('bit_borr');$('#bBan').hidden=true}clearTimeout(tB);sucio=false;abriendo=true;F.reset();limpiaOcultos();autoOff();editing=e.id;estado=e.estado==='curso'?'curso':'cerrada';fill(e);geoOLive();fOrig=e;if(estado==='curso'){prefill();live()}fIni=read();if(estado==='curso')tempsAuto();cabecera();verForm(true);pintarSucio();avisos();setTimeout(()=>{abriendo=false},50)};
 
 /* Borrador automático: lo escrito no se pierde aunque cierres la app */
 let tB,sucio=false;
-function borrador(marcar=true){if(marcar){sucio=true;$('#bBan').hidden=true;pintarSucio()}else if(!sucio)return;/* lo automático solo no crea borrador */clearTimeout(tB);tB=setTimeout(()=>LS.set('bit_borr',{id:editing,estado,o:read(),t:Date.now()}),400)}
+function borrador(marcar=true){if(marcar){sucio=true;$('#bBan').hidden=true;pintarSucio()}else if(!sucio)return;/* lo automático solo no crea borrador */clearTimeout(tB);tB=setTimeout(()=>LS.set('bit_borr',{id:editing,estado,o:read(),b:fOrig,i:fIni,t:Date.now()}),400)}
 const pintarSucio=()=>{const d=$('#desc');d.hidden=!(sucio&&editing);d.classList.remove('seguro');d.textContent='Descartar cambios'};
 let tDes;
 $('#desc').addEventListener('click',()=>{const d=$('#desc');
@@ -1237,16 +1255,16 @@ const cerrarMapa=()=>{$('#mapa').hidden=true;
  /* iPhone: que Safari recoloque la barra fija de Guardar */
  setTimeout(()=>{const y=scrollY;scrollTo(0,y+1);scrollTo(0,y);const b=document.querySelector('.bar');if(b){b.style.position='relative';void b.offsetHeight;b.style.position=''}},60)};
 $('#mCan').addEventListener('click',cerrarMapa);
-$('#mOk').addEventListener('click',async()=>{if(!MAPA.pin)return;const [a,b]=MAPA.pin,modo=MAPA.modo;cerrarMapa();
+$('#mOk').addEventListener('click',async()=>{if(!MAPA.pin)return;const [a,b]=MAPA.pin,modo=MAPA.modo,ok=misma();cerrarMapa();
  if(modo==='O'){F.latO.value=a.toFixed(5);F.lonO.value=b.toFixed(5);F.altO.value='';ultCoordO='';fuente(true,'Elegido en el mapa');await alCambiarCoordO(false)}
  else if(modo==='L'||modo==='P'){const el=MAPA.elegido;F.lat.value=a.toFixed(5);F.lon.value=b.toFixed(5);F.alt.value='';ultCoord=a.toFixed(4)+','+b.toFixed(4);geoLive();fuente(false,'Elegido en el mapa');
   if(modo==='P'&&el&&el.nom){F.lugar.value=el.nom;F.lugar.classList.remove('provi');$('#srcP').textContent=''}
   F.prov.classList.remove('provi');F.pais.classList.remove('provi');provMarcar();nominatim(F.lat.value,F.lon.value,modo==='P');altura(a,b);meteo(false);tempsAuto(['Lle','Fin']);if(!(modo==='P'&&el))sugerirSitio()}
  else{const [k,t]=campoPin(modo);F[k].value=a.toFixed(5)+', '+b.toFixed(5);pintarPins();live();
   if(MAPA.elegido&&MAPA.elegido.nom&&(!t.value.trim()||t.classList.contains('provi'))){t.value=MAPA.elegido.nom;t.classList.add('provi');live();provMarcar()}
-  else if(!t.value.trim()||t.classList.contains('provi')){const P=await cercano(modo==='gas'?'fuel':'visita',a,b);
+  else if(!t.value.trim()||t.classList.contains('provi')){const P=await cercano(modo==='gas'?'fuel':'visita',a,b);if(!ok())return;
    if(P&&(!t.value.trim()||t.classList.contains('provi'))){t.value=P.n;t.classList.add('provi');live();provMarcar()}}}
- borrador()});
+ if(ok())borrador()});
 $('#mapL').addEventListener('click',()=>abrirMapa('L'));$('#mapO').addEventListener('click',()=>abrirMapa('O'));
 document.querySelectorAll('[data-pin]').forEach(b=>b.addEventListener('click',()=>abrirMapa(b.dataset.pin)));
 /* ---------- Lo más cercano en OpenStreetMap (Overpass) ---------- */
@@ -1293,8 +1311,8 @@ const lejos=async salida=>{const out=$(salida?'#avO':'#avL'),id=editing;
  out._g=g;out.textContent=d>50?'⚠ «'+n+'» aparece en '+(g[2]||'otro sitio')+', a '+Math.round(d).toLocaleString('es-ES')+' km de estas coordenadas. Revisa el nombre o las coordenadas. ':'';
  if(d>50)out.insertAdjacentHTML('beforeend','<button class="btn" type="button" style="min-height:32px;font-size:13px;margin-top:4px">Usar las coordenadas de «'+esc(n)+'»</button>');marca(d>50)};
 /* un toque para mover las coordenadas al sitio del nombre (p. ej. si el GPS saltó sin querer) */
-['avL','avO'].forEach(id=>$('#'+id).addEventListener('click',async ev=>{if(!ev.target.closest('button'))return;const salida=id==='avO',g=$('#'+id)._g;if(!g)return;
- if(salida){F.latO.value=(+g[0]).toFixed(5);F.lonO.value=(+g[1]).toFixed(5);F.altO.value='';ultCoordO='';fuente(true,'Búsqueda: '+(g[2]||''));await alCambiarCoordO(false)}
+['avL','avO'].forEach(id=>$('#'+id).addEventListener('click',async ev=>{if(!ev.target.closest('button'))return;const salida=id==='avO',g=$('#'+id)._g,ok=misma();if(!g)return;
+ if(salida){F.latO.value=(+g[0]).toFixed(5);F.lonO.value=(+g[1]).toFixed(5);F.altO.value='';ultCoordO='';fuente(true,'Búsqueda: '+(g[2]||''));await alCambiarCoordO(false);if(!ok())return}
  else{F.lat.value=(+g[0]).toFixed(5);F.lon.value=(+g[1]).toFixed(5);F.alt.value='';F.sitio.value='';ultCoord=(+g[0]).toFixed(4)+','+(+g[1]).toFixed(4);fuente(false,'Búsqueda: '+(g[2]||''));
   geoLive();nominatim(F.lat.value,F.lon.value,true);altura(+g[0],+g[1]);meteo(true);tempsAuto(['Lle','Fin']);sugerirSitio()}
  $('#'+id).textContent='';(salida?[F.latO,F.lonO]:[F.lat,F.lon]).forEach(x=>x.classList.remove('mal'));borrador()}));
@@ -1313,8 +1331,12 @@ const medirCifras=()=>{try{const x=F.kmIni,st=getComputedStyle(x),c=document.cre
  /* ancho de lo más largo que cabe en cada tipo de campo */
  const M={T:'-12,5',H:'23:59',K:'888888',I5:'999,9',I4:'9999',L:'99,9',A:'888',Al:'8888'};
  if(c.measureText('0').width>3)for(const [k,t] of Object.entries(M))document.documentElement.style.setProperty('--w'+k,Math.ceil(c.measureText(t).width+pad)+'px')}catch(e){}};
-medirCifras();if(document.fonts&&document.fonts.ready)document.fonts.ready.then(medirCifras);addEventListener('resize',medirCifras);
-const guardarBorr=()=>{if(editing&&sucio&&LS.get('bit_borr',null))guardar(false)};
+medirCifras();
+/* El tipo de letra se pide después de cargar: la página no lo espera */
+const traerLetra=()=>{const l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap';
+ l.onload=()=>{if(document.fonts&&document.fonts.load)Promise.all([400,600,800].map(w=>document.fonts.load(w+' 16px Archivo'))).then(medirCifras,()=>{})};document.head.appendChild(l)};
+addEventListener('resize',medirCifras);
+const guardarBorr=()=>{if(editing&&sucio)guardar(false)};
 
 /* Resumen y lista */
 const stats=()=>{
@@ -1367,6 +1389,71 @@ const render=()=>{
   </article>`}).join('');
 };
 $('#q').addEventListener('input',render);
+
+/* ---------- Juntar cambios de dos aparatos ----------
+   b = lo último que este aparato vio en la hoja, l = lo de aquí, r = lo que hay ahora en la hoja.
+   Lo cambiado en un solo lado se toma; si los dos cambiaron el mismo dato, queda uno y el otro se apunta en Notas. */
+const BOOLK=['grises','negras','elec'],KM=COLS.map(c=>c[0]).filter(k=>!['id','cOtros'].includes(k)),NOMK=Object.fromEntries(COLS);
+const nv=(k,v)=>BOOLK.includes(k)?(v===true||/^(sí|si|true)$/i.test(String(v??''))?'1':''):NUMK.includes(k)?(String(v??'').trim()===''?'':String(num(v))):String(v??'').replace(/\r\n/g,'\n').trim();
+const ig=(k,x,y)=>nv(k,x)===nv(k,y);
+const difM=(a,b)=>KM.filter(k=>!ig(k,a[k],b[k]));
+/* datos que pone internet: si chocan no hace falta apuntar el otro */
+const WEBK=/^([wp](Arr|Sal|Lle|Fin)|p(Temp|Min|Max|Lluvia|Tiempo)|alt|altO|temp|tMin|tMax|lluvia)$/;
+const mezclar=(b,l,r,mio)=>{
+ if(!r.guardado){r={...r};for(const k of KM)if(nv(k,r[k])==='')r[k]=b[k]}/* fila a medio escribir */
+ const m={...l},hechos=new Set(),mover=[],notas=[],choca=[],lle=(o,k)=>nv(k,o[k])!=='';
+ const pon=(o,ks)=>ks.forEach(k=>{m[k]=o[k]??'';hechos.add(k)});
+ const FAM=[...GN.map(n=>['gc'+n,'gi'+n,'gp'+n]),...VN.map(n=>['vi'+n,'vc'+n,'vp'+n])];
+ for(const ks of FAM){/* dos gastos o visitas distintos en la misma línea */
+  if(ks.some(k=>lle(b,k))||!ks.some(k=>lle(l,k))||!ks.some(k=>lle(r,k))||ks.every(k=>ig(k,l[k],r[k])||!lle(l,k)||!lle(r,k)))continue;
+  pon(mio?l:r,ks);const o=mio?r:l;mover.push([ks,ks.map(k=>o[k]??'')])}
+ for(const ks of [['lat','lon','alt'],['latO','lonO','altO']]){const [x,y]=ks,c=o=>!ig(x,o[x],b[x])||!ig(y,o[y],b[y]),cl=c(l),cr=c(r);
+  if(!cl&&!cr)continue;if(cl!==cr){pon(cl?l:r,ks);continue}
+  let g=mio?l:r,o=mio?r:l;if(!lle(g,x))[g,o]=[o,g];pon(g,ks);
+  if(lle(o,x)&&distKm(num(g[x]),num(g[y]),num(o[x]),num(o[y]))>.2){const n=x==='lat'?'Coordenadas de llegada':'Coordenadas de salida';choca.push(n);notas.push('Otro valor de '+n+': '+o[x]+', '+o[y])}}
+ for(const k of KM){if(hechos.has(k)||k==='notas')continue;
+  if(ig(k,l[k],r[k])||ig(k,r[k],b[k]))continue;
+  if(ig(k,l[k],b[k])){m[k]=r[k];continue}
+  if(k==='estado'){m[k]='cerrada';continue}
+  if(k==='tiempo'){m[k]=[...new Set((nv(k,l[k])+','+nv(k,r[k])).split(',').map(x=>x.trim()).filter(Boolean))].join(', ');continue}
+  let g=mio?l:r,o=mio?r:l;if(!lle(g,k))[g,o]=[o,g];m[k]=g[k];
+  if(lle(o,k)&&!WEBK.test(k)){choca.push(NOMK[k]);notas.push('Otro valor de '+NOMK[k]+': '+valF(k,o[k]))}}
+ for(const [ks,v] of mover){const f=FAM.filter(q=>q[0].slice(0,2)===ks[0].slice(0,2)).find(q=>!q.some(k=>lle(m,k)));
+  if(f)f.forEach((k,i)=>{m[k]=v[i]});else{choca.push(NOMK[ks[0]]);notas.push('Sin sitio en su lista: '+[v[0],v[1]!==''?valF('gi1',v[1])+' €':'',v[2]].filter(Boolean).join(' · '))}}
+ {const L0=nv('notas',l.notas),R0=nv('notas',r.notas),B0=nv('notas',b.notas);let t=L0;
+  if(L0===R0||R0===B0)t=L0;else if(L0===B0)t=R0;else if(R0.includes(L0))t=R0;else if(L0.includes(R0))t=L0;
+  else if(B0&&L0.startsWith(B0)&&R0.startsWith(B0))t=R0+'\n'+L0.slice(B0.length).trim();else t=R0+'\n'+L0;
+  for(const n of notas)if(!t.includes(n))t+=(t?'\n':'')+n;
+  if(t!==L0)m.notas=t}
+ const gi=GN.filter(n=>lle(m,'gi'+n));if(gi.length)m.cOtros=GN.reduce((s,n)=>s+num(m['gi'+n]),0);
+ if(GN.some(n=>m['gc'+n]))m.concOtros=GN.map(n=>m['gc'+n]).filter(Boolean).join(', ');
+ const nuevos=difM(m,l);if(nuevos.length)m.guardado=new Date().toISOString();
+ return {m,nuevos,choca}};
+const avisoJunta=(ks,choca)=>{const v=ks.filter(k=>!WEBK.test(k));if(!v.length&&!choca.length)return;
+ msg.textContent='Juntado con lo guardado en otro dispositivo'+(v.length?': '+nomCampos(v):'')+'.'+(choca.length?' Distinto en los dos: '+choca.join(', ')+' (el otro valor está en Notas).':'')};
+/* La etapa abierta tiene cambios sin guardar y llegó otra versión: se añade lo nuevo sin tocar lo que estás escribiendo */
+const juntarForm=N=>{const c=read(),L={...c,id:editing,estado,guardado:N.guardado},quieto={};
+ for(const k of KM)if(k!=='estado'&&ig(k,c[k],fIni[k])){quieto[k]=1;L[k]=fOrig[k]}
+ const {m,nuevos,choca}=mezclar(fOrig,L,N,true);
+ for(const k of nuevos){const v=m[k];
+  if(k==='estado')estado=v;else if(k==='tiempo')wxSet(v);else if(k==='val'){rating=num(v);paint()}else if(k==='tipo')optTipo(v||'');
+  else if(F[k]){if(F[k].type==='checkbox')F[k].checked=nv(k,v)==='1';else{F[k].value=valF(k,v);F[k].classList.remove('provi')}}}
+ fOrig=N;const d=read(),I={...N};for(const k in quieto)if(!nuevos.includes(k))I[k]=d[k];fIni=I;
+ live();geoLive();geoOLive();pintarPrev();cabecera();avisos();avisoJunta(nuevos,choca);borrador()};
+/* Junta lo pendiente de enviar con lo que hay en la hoja */
+const juntarCola=(rem,bor)=>{const ks=new Set(),ch=new Set();
+ const une=(b,e,r)=>{const x=mezclar(b,e,r,String(e.guardado||'')>=String(r.guardado||''));x.nuevos.forEach(k=>ks.add(k));x.choca.forEach(k=>ch.add(k));return x.m};
+ for(const op of cola){if(op.action!=='set')continue;
+  if(op.entry&&!rem.has(op.entry.id)&&!serv.has(op.entry.id)&&!bor.has(op.entry.id)){/* la misma etapa creada en dos aparatos */
+   const e=op.entry,R=[...rem.values()].find(x=>x.viaje===e.viaje&&x.fecha===e.fecha&&!cola.some(o=>o.action==='del'&&o.id===x.id||o.action==='set'&&(o.entries||[o.entry]).some(y=>y.id===x.id)));
+   if(R){const m=une({viaje:e.viaje,fecha:e.fecha},e,R);m.id=R.id;op.entry=m;items.delete(e.id);items.set(R.id,m);
+    for(const n of ['bit_provi','bit_fuente']){const M=LS.get(n,{});if(M[e.id]){M[R.id]=M[e.id];delete M[e.id];LS.set(n,M)}}
+    const bb=LS.get('bit_borr',null);if(bb&&bb.id===e.id){bb.id=R.id;LS.set('bit_borr',bb)}
+    if(FU.id===e.id)FU.id=R.id;if(editing===e.id)editing=R.id;continue}}
+  const f=e=>{const r=rem.get(e.id);if(!r)return e;const v=enviando[e.id],b=v&&v.guardado===r.guardado?v:serv.get(e.id)||v;
+   return b&&difM(r,b).length?une(b,e,r):e};
+  if(op.entries)op.entries=op.entries.map(f);else op.entry=f(op.entry)}
+ avisoJunta([...ks],[...ch])};
 
 /* Sincronización con Google Sheets */
 let syncing=false,repetir=false,cargada=false,porCompletar=false;
@@ -1422,7 +1509,7 @@ async function api(body){
  const ops=body.entries?body.entries.map(e=>({action:'set',entry:e})):[body];
  for(const op of ops){
   if(op.action==='del'){await llamar('del',{id:op.id});sincIds.delete(op.id);continue}
-  const ps=partes(op.entry);
+  const {guardado,...resto}=op.entry,ps=partes(resto);ps[ps.length-1].f.guardado=guardado;/* la hora de guardado va la última: marca que la etapa está completa */
   await llamar('set',{entry:ps[0].f});
   for(const p of ps.slice(1))await llamar('merge',{fields:p.f,append:p.append});
   sincIds.add(op.entry.id);
@@ -1436,17 +1523,16 @@ async function sync(){
  if(syncing){repetir=true;return}
  syncing=true;let ok=false;st.textContent='Sincronizando…';
  try{
-  while(cola.length){const op=cola[0];await api(op);cola=cola.filter(o=>o!==op);saveLocal()}/* solo se quita lo enviado: la cola puede haber cambiado */
   const j=await jsonp(cfg.url+(cfg.url.includes('?')?'&':'?')+'token='+encodeURIComponent(cfg.token));if(!j.ok)throw new Error(j.error||'error');
   /* Etapas locales que nunca llegaron a la hoja no se pierden: se vuelven a enviar */
   /* Solo se quitan del dispositivo las etapas borradas desde la app (registro "borradas" del script).
      Cualquier otra que falte en la hoja (hoja vaciada o nueva) se vuelve a subir. */
   for(const e of j.items){e.fecha=fechaISO(e.fecha);for(const k of NUMK)if(typeof e[k]==='string'&&e[k].trim()!==''){const n=Number(e[k].trim().replace(',','.'));if(isFinite(n))e[k]=n}}
   const rem=new Map(j.items.map(e=>[e.id,e])),bor=new Set(j.borradas||[]);
-  const vs=Array.isArray(j.viajes)?j.viajes.slice():viajes.slice();aplicarCola(rem,vs);
+  const vs=Array.isArray(j.viajes)?j.viajes.slice():viajes.slice();
+  juntarCola(rem,bor);serv=new Map(j.items.map(e=>[e.id,e]));saveServ();aplicarCola(rem,vs);
   let resubidas=0;
   for(const [id,e] of items)if(!rem.has(id)&&!bor.has(id)){rem.set(id,e);encolar({action:'set',entry:e});resubidas++}
-  const antes=editing&&items.get(editing),nuevo=editing&&rem.get(editing);
   items=rem;sincIds=new Set(j.items.map(e=>e.id));LS.set('bit_sinc',[...sincIds]);saveLocal();
   viajes=vs;
   if(listasOk(j.listas)&&JSON.stringify(j.listas)!==JSON.stringify(LISTAS)){LISTAS=j.listas;LS.set('bit_listas',LISTAS);aplicarListas()}
@@ -1454,13 +1540,13 @@ async function sync(){
   if(resubidas)msg.textContent='En la hoja faltaban '+resubidas+' etapa(s) que tiene este dispositivo: se vuelven a subir. (Para borrar etapas, hazlo desde la app.)';
   const pS=primeraSync;primeraSync=false;
   if(pS&&!editing&&!LS.get('bit_borr',null)){const c=enCurso();if(c)abrir(c)}/* solo la primera vez (dispositivo nuevo) */
-  else if(editing&&!sucio&&items.has(editing))abrir(items.get(editing));
-  else if(editing&&sucio&&antes&&nuevo&&nuevo.guardado&&nuevo.guardado!==antes.guardado&&distinto(nuevo,antes)){
-   const ks=difs(read(),nuevo);$('#bTxt').textContent='Esta etapa se ha guardado en otro dispositivo'+(ks.length?' (cambia: '+nomCampos(ks)+')':'')+'. Tú tienes cambios sin guardar aquí.';
-   $('#bRec').textContent='Ver lo guardado';$('#bDes').textContent='Seguir con lo mío';$('#bBan').hidden=false;
-   $('#bRec').onclick=()=>{$('#bBan').hidden=true;clearTimeout(tB);LS.del('bit_borr');sucio=false;abrir(items.get(editing));pintarSucio()};
-   $('#bDes').onclick=()=>{$('#bBan').hidden=true}}
-  else if(editing&&estado==='curso'){prefill();tempsAuto()}
+  else if(editing&&items.has(editing)&&fOrig&&difM(items.get(editing),fOrig).length){if(sucio)juntarForm(items.get(editing));else abrir(items.get(editing))}
+  else if(editing&&estado==='curso'){const a=read();prefill();const d=read();if(fIni){fIni={...fIni};for(const k of KM)if(!ig(k,a[k],d[k]))fIni[k]=d[k]}tempsAuto()}
+  /* Enviar lo pendiente, ya junto con lo de la hoja. Solo se quita de la cola lo enviado: puede haber cambiado entretanto */
+  while(cola.length){const op=cola[0],es=op.action==='set'?op.entries||[op.entry]:[];
+   for(const e of es)enviando[e.id]=e;if(es.length)saveServ();
+   await api(op);cola=cola.filter(o=>o!==op);saveLocal();
+   for(const e of es){serv.set(e.id,e);delete enviando[e.id]}if(op.action==='del')serv.delete(op.id);saveServ()}
   ok=true;if(porCompletar){porCompletar=false;setTimeout(completar,0)}
   ultSync=Date.now();st.textContent='Sincronizado con Google Sheets a las '+hora()+'.';
  }catch(e){st.textContent=(navigator.onLine?'No se pudo sincronizar ('+e.message+').':'Sin conexión: trabajando con la copia del dispositivo.')+pend()}
@@ -1486,7 +1572,7 @@ const guardar=cerrar=>{
  if(num(o.kmIni)&&num(o.kmFin)&&num(o.kmFin)<num(o.kmIni)){msg.textContent='Los km de llegada son menores que los de salida.';return false}
  if(has(o.lat)||has(o.lon)){if(!okGeo(num(o.lat),num(o.lon))){msg.textContent='Revisa las coordenadas.';return false}}
  o.id=editing||nid();o.estado=cerrar?'cerrada':estado;o.guardado=new Date().toISOString();
- items.set(o.id,o);encolar({action:'set',entry:o});saveLocal();render();LS.del('bit_borr');sucio=false;pintarSucio();$('#bBan').hidden=true;
+ items.set(o.id,o);encolar({action:'set',entry:o});saveLocal();render();clearTimeout(tB);LS.del('bit_borr');sucio=false;fOrig=o;fIni=read();pintarSucio();$('#bBan').hidden=true;
  if(cerrar){reset();$('#sinEtapa').innerHTML='Etapa del '+esc(fFecha(o.fecha))+' cerrada. Pulsa <b>+ Nueva etapa</b> para la siguiente.'}
  else{editing=o.id;estado=o.estado;cabecera();msg.textContent='Guardado a las '+hora()+'.'}
  sync();return true;
@@ -1603,7 +1689,8 @@ migrar();
 if(!activo){const c=[...items.values()].filter(e=>e.estado==='curso').sort(ordenar).pop();activo=c?c.viaje:(listaViajes()[0]||'*');guardarViajes()}
 render();
 const B=LS.get('bit_borr',null);
-const recuperar=B=>{F.reset();limpiaOcultos();autoOff();editing=B.id||null;estado=B.estado||'curso';fill(B.o);geoOLive();live();cabecera();verForm(true);sucio=true;pintarSucio();avisos()};
+const recuperar=B=>{F.reset();limpiaOcultos();autoOff();editing=B.id||null;estado=B.estado||'curso';fill(B.o);geoOLive();live();cabecera();verForm(true);fOrig=B.b||items.get(B.id)||null;fIni=B.i||fOrig;sucio=true;pintarSucio();avisos();
+ const e=items.get(B.id);if(e&&fOrig&&difM(e,fOrig).length)juntarForm(e)};
 const difs=(a,b)=>Object.keys({...a,...b}).filter(k=>!['guardado','estado','id'].includes(k)&&String(a[k]??'').trim()!==String(b[k]??'').trim());
 const distinto=(a,b)=>difs(a,b).length>0;
 const nomCampos=ks=>{const N=Object.fromEntries(COLS);const L=[...new Set(ks.filter(k=>N[k]&&!['cOtros','concOtros'].includes(k)).map(k=>N[k]))];if(!L.length)return 'datos calculados';return L.slice(0,6).join(', ')+(L.length>6?' y '+(L.length-6)+' más':'')};
@@ -1620,7 +1707,7 @@ else if(B&&B.o&&!B.id){recuperar(B)}
 else if(B){LS.del('bit_borr');const c=enCurso();if(c)abrir(c);else reset()}/* la etapa ya no existe: se borró en otro dispositivo */
 else{const c=enCurso();if(c)abrir(c);else reset()}
 /* Primera sincronización tras el evento load (o a los 4 s si algo externo tarda), para que el navegador no siga «cargando» */
-const arrancar=()=>{if(cargada)return;cargada=true;porCompletar=true;sync()};
+const arrancar=()=>{if(cargada)return;cargada=true;porCompletar=true;sync();traerLetra()};
 if(cfg.url)st.textContent='Sincronizando…';
 if(document.readyState==='complete')arrancar();else{addEventListener('load',()=>setTimeout(arrancar,100));setTimeout(arrancar,4000)}
 setTimeout(tempsAuto,1500);

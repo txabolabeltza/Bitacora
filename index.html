@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Bitácora de la autocaravana
-  VERSION = "v35"
+  VERSION = "v36"
   v1  Versión dentro de Claude: formulario, diario, totales, CSV.
   v2  Coordenadas en latitud/longitud decimal, pegar coordenadas o enlaces de mapa.
   v3  App independiente (GitHub Pages): icono, sin conexión, GPS, Google Sheets, CSV, tiempo de Open-Meteo.
@@ -18,6 +18,9 @@
   v7  Sección Visitas (líneas de texto que se añaden solas, hasta 6). Quitado el botón Vaciar.
   v8  Dos temperaturas por momento: °C mío (a mano) y °C web (Open-Meteo ajustado a la altura, editable).
       Al volver la conexión se completan solos los campos web vacíos de las etapas guardadas.
+  v36 Aviso de sincronización llamativo mientras hace falta (sincronizando, sin conexión, fallo o cambios sin enviar):
+      grande en la cabecera y, si no se ve la cabecera, en una franja fija arriba (tocarla reintenta). Al quedar todo
+      enviado dice «Sincronizado» unos segundos y vuelve a su tamaño. Sigue valiendo Codigo_v33.gs.
   v35 Misma etapa en dos aparatos: al sincronizar se lee primero la hoja y se juntan los cambios campo a campo. Lo
       escrito en uno no pisa lo escrito en el otro. Gastos y visitas distintos en la misma línea: uno pasa a la
       siguiente libre. Si los dos cambian el mismo dato, queda el último y el otro se apunta en Notas.
@@ -157,7 +160,12 @@ header h1{font-size:clamp(22px,5vw,40px)}
 .stats div{background:var(--road);padding:5px 7px;white-space:nowrap;overflow:hidden}
 .stats b{display:block;font-size:17px;font-variant-numeric:tabular-nums;font-weight:800;color:var(--sun);line-height:1.1}
 .stats span{font-size:11px;color:#c9ced4;line-height:1.1;display:block}
-#st{font-size:12px;margin:6px 0 0;color:#c9ced4}
+#st{font-size:12px;line-height:24px;min-height:24px;margin:4px 0 0;color:#c9ced4}
+#st.sinc,#st.mal,#st.ok{font-size:16px;font-weight:800;padding:0 8px;border-radius:6px}
+#st.una{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sinc{background:#f5b800!important;color:#111!important}.mal{background:#b3321a!important;color:#fff!important}.ok{background:#1f7a3d!important;color:#fff!important}
+#stv{position:fixed;top:0;left:0;right:0;z-index:60}
+#stv button{display:block;width:100%;border:0;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;font-size:16px;font-weight:800;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .lane{height:6px;margin-top:10px;background:repeating-linear-gradient(90deg,var(--sun) 0 36px,transparent 36px 58px)}
 
 main{padding:14px 0 30px}
@@ -515,6 +523,7 @@ input.provi,select.provi{color:var(--mute)!important;font-style:italic;opacity:.
 </div>
 </main>
 
+<div id="stv" aria-live="polite" hidden><button type="button" id="stb"></button></div>
 <button type="button" id="pm" hidden tabindex="-1">±</button>
 <div id="mapa" hidden><div class="mc">
  <div class="mh"><input id="mBus" placeholder="Buscar sitio (ej. Kirkenes)" enterkeyhint="search"><button class="btn" type="button" id="mBusB">Buscar</button></div>
@@ -524,7 +533,7 @@ input.provi,select.provi{color:var(--mute)!important;font-style:italic;opacity:.
 </div></div>
 <script>
 {
-const VERSION="v35";
+const VERSION="v36";
 const SCRIPT_ULT="v33"; /* último Codigo_vNN.gs publicado */
 const SCRIPT_MIN=28; /* versión mínima de Codigo_vNN.gs que necesita esta app */
 const $=s=>document.querySelector(s);
@@ -1463,6 +1472,18 @@ const aplicarCola=(rem,vs)=>{for(const o of cola){
  else if(o.action==='del')rem.delete(o.id);
  else if(o.action==='viaje_add'){if(!vs.includes(o.nombre))vs.push(o.nombre)}
  else if(o.action==='viaje_del'){const i=vs.indexOf(o.nombre);if(i>=0)vs.splice(i,1)}}};
+/* Aviso: tipo 'sinc' | 'mal' | 'ok' | '' (normal, pequeño). largo = texto normal; corto = texto del aviso.
+   El detalle de un fallo solo se despliega si se ve la cabecera, para no mover el formulario mientras escribes */
+let avT,avTipo='',avL='',avC='',stVisto=true;
+const pintarFranja=()=>{$('#stv').hidden=!avTipo||stVisto;const det=avTipo==='mal'&&stVisto;
+ st.textContent=!avTipo||det?avL:avC;st.className=avTipo?avTipo+(det?'':' una'):''};
+const aviso=(tipo,largo,corto)=>{clearTimeout(avT);avTipo=tipo;avL=largo;avC=corto||largo;$('#stb').className=tipo;$('#stb').textContent=avC;pintarFranja();
+ if(tipo==='ok')avT=setTimeout(()=>{avTipo='';pintarFranja()},3000)};
+if(window.IntersectionObserver)new IntersectionObserver(es=>{stVisto=es[es.length-1].isIntersecting;pintarFranja()}).observe(st);
+const sinEnviar=()=>cola.length?' · '+cola.length+(cola.length===1?' cambio':' cambios')+' sin enviar':'';
+const avisoSinRed=()=>aviso('mal','Sin conexión: trabajando con la copia del dispositivo.'+pend(),'Sin conexión'+sinEnviar());
+$('#stb').addEventListener('click',()=>sync());
+addEventListener('offline',()=>{if(cfg.url&&!syncing)avisoSinRed()});
 const hora=()=>new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
 const pend=()=>cola.length?' '+cola.length+' cambio(s) pendientes de enviar.':'';
 /* JSONP: Google bloquea fetch desde otra web, pero no la carga de un <script> */
@@ -1518,10 +1539,10 @@ async function api(body){
  return {ok:true};
 }
 async function sync(){
- if(!cfg.url){st.textContent='Sin Google Sheets: los datos se guardan solo en este dispositivo.';if(porCompletar){porCompletar=false;completar()}return}
+ if(!cfg.url){aviso('','Sin Google Sheets: los datos se guardan solo en este dispositivo.');if(porCompletar){porCompletar=false;completar()}return}
  if(!cargada)return;/* la primera, al terminar de cargar la página */
  if(syncing){repetir=true;return}
- syncing=true;let ok=false;st.textContent='Sincronizando…';
+ syncing=true;let ok=false;aviso('sinc','Sincronizando…'+sinEnviar());
  try{
   const j=await jsonp(cfg.url+(cfg.url.includes('?')?'&':'?')+'token='+encodeURIComponent(cfg.token));if(!j.ok)throw new Error(j.error||'error');
   /* Etapas locales que nunca llegaron a la hoja no se pierden: se vuelven a enviar */
@@ -1548,8 +1569,8 @@ async function sync(){
    await api(op);cola=cola.filter(o=>o!==op);saveLocal();
    for(const e of es){serv.set(e.id,e);delete enviando[e.id]}if(op.action==='del')serv.delete(op.id);saveServ()}
   ok=true;if(porCompletar){porCompletar=false;setTimeout(completar,0)}
-  ultSync=Date.now();st.textContent='Sincronizado con Google Sheets a las '+hora()+'.';
- }catch(e){st.textContent=(navigator.onLine?'No se pudo sincronizar ('+e.message+').':'Sin conexión: trabajando con la copia del dispositivo.')+pend()}
+  ultSync=Date.now();if(!cola.length)aviso('ok','Sincronizado con Google Sheets a las '+hora()+'.','✓ Sincronizado a las '+hora());
+ }catch(e){if(navigator.onLine)aviso('mal','No se pudo sincronizar ('+e.message+').'+pend(),'No se pudo sincronizar'+sinEnviar()+' · Toca para reintentar');else avisoSinRed()}
  finally{syncing=false;const otra=cola.length&&(ok||repetir);repetir=false;if(otra)setTimeout(sync,500)}
 }
 const encolar=op=>{
@@ -1577,7 +1598,7 @@ const guardar=cerrar=>{
  else{editing=o.id;estado=o.estado;cabecera();msg.textContent='Guardado a las '+hora()+'.'}
  sync();return true;
 };
-const hecho=(b,r)=>{if(!r)return;const t=b.textContent;b.textContent='✓ Guardado'+(cfg.url&&navigator.onLine?'':' (se enviará luego)');b.classList.add('hecho');b.disabled=true;
+const hecho=(b,r)=>{if(!r)return;const t=b.textContent;b.textContent='✓ Guardado';b.classList.add('hecho');b.disabled=true;
  setTimeout(()=>{b.textContent=b.id==='close'?(estado==='curso'?'Cerrar etapa':'Terminar edición'):t;b.classList.remove('hecho');b.disabled=false},1500)};
 $('#save').addEventListener('click',()=>hecho($('#save'),guardar(false)));
 /* iPhone: «siguiente»/Intro puede llegar como envío del formulario: se convierte en ir al campo siguiente */
@@ -1708,7 +1729,7 @@ else if(B){LS.del('bit_borr');const c=enCurso();if(c)abrir(c);else reset()}/* la
 else{const c=enCurso();if(c)abrir(c);else reset()}
 /* Primera sincronización tras el evento load (o a los 4 s si algo externo tarda), para que el navegador no siga «cargando» */
 const arrancar=()=>{if(cargada)return;cargada=true;porCompletar=true;sync();traerLetra()};
-if(cfg.url)st.textContent='Sincronizando…';
+if(cfg.url)aviso('sinc','Sincronizando…'+sinEnviar());
 if(document.readyState==='complete')arrancar();else{addEventListener('load',()=>setTimeout(arrancar,100));setTimeout(arrancar,4000)}
 setTimeout(tempsAuto,1500);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
